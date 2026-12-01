@@ -31,7 +31,7 @@ import { generateTsApi } from "../tool-definitions.js";
 const NAMESPACE = "chrome";
 
 const EXTRA_NOTES = `
-- This MCP server exposes only three tools to you: \`execute_code\`, \`screenshot\`, and \`zoom\`. Everything else (navigate, find, form_input, read_page, get_page_text, computer clicks/types/scrolls, etc.) is available inside \`execute_code\` as \`${NAMESPACE}.*\`.
+- This MCP server exposes only three tools to you: \`execute_code\`, \`screenshot\`, and \`zoom\`. The grouped \`page\`, \`browser\`, \`tabs\`, \`workflow\`, and \`auto_advance\` APIs are available inside \`execute_code\` as \`${NAMESPACE}.*\`.
 - Prefer \`execute_code\` whenever you can plan two or more actions in advance. The round-trip savings compound quickly.`;
 
 async function main() {

@@ -43,6 +43,7 @@ const networkRequests = new Map(); // tabId -> [{url, method, status, type, time
 const networkByRequestId = new Map();
 const screenshotStore = new Map(); // imageId -> base64
 const screenshotSaves = new Map(); // reqId -> { resolve, reject } for save_to_disk
+const screenshotScaleByTab = new Map(); // tabId -> CSS pixels per captured-image pixel
 
 // Where the cursor currently is, PER TAB. Viewport coordinates are tab-local,
 // so a single global cursor would start a move in tab B from tab A's position
@@ -644,60 +645,65 @@ async function resolveRefToCoordinates(tabId, ref, opts = {}) {
 }
 
 // --- Screenshot helper ---
-// Cap viewport to 1280x800 for screenshots to keep size manageable.
-// Retina displays produce 2x+ resolution PNGs that blow up base64 size.
-const MAX_SCREENSHOT_WIDTH = 1280;
-const MAX_SCREENSHOT_HEIGHT = 800;
+const MAX_SCREENSHOT_WIDTH = 1024;
 
-async function takeScreenshot(tabId) {
+async function takeScreenshot(tabId, { som = false } = {}) {
   await ensureAttached(tabId);
 
-  // Capture at EXACTLY CSS-pixel dimensions, because the agent reads click
-  // coordinates off this image and clicks are dispatched in CSS pixels. On a
-  // 1.5x display an uncorrected capture of a 1008x632 viewport comes back
-  // 1512x948, so an agent told to "click what you see" aims 1.5x off and
-  // misses everything.
-  //
-  // The capture is rasterised at the display's pixel ratio, so on a scaled
-  // display the image comes back larger than the CSS viewport and every
-  // coordinate read off it is wrong by that factor. Undo it in the capture
-  // itself: clip to the viewport and scale by 1/ratio, which yields an image
-  // whose pixels ARE CSS pixels. Emulation would also achieve this, but at the
-  // cost of freezing the viewport (see ensureAttached).
+  // Capture the viewport in CSS coordinates, undoing devicePixelRatio and
+  // scaling wider viewports down to the image width cap.
   let clip = null;
+  let viewport = null;
+  let somCount = 0;
   try {
     const vp = await cdp(tabId, "Runtime.evaluate", {
       expression: "JSON.stringify([innerWidth, innerHeight, devicePixelRatio])",
       returnByValue: true
     });
     const [vw, vh, dpr] = JSON.parse(vp.result.value);
+    viewport = { width: vw, height: vh };
     if (vw > 0 && vh > 0) {
-      clip = { x: 0, y: 0, width: vw, height: vh, scale: 1 / (dpr > 0 ? dpr : 1) };
+      const outputScale = Math.min(1, MAX_SCREENSHOT_WIDTH / vw);
+      clip = {
+        x: 0,
+        y: 0,
+        width: vw,
+        height: vh,
+        scale: outputScale / (dpr > 0 ? dpr : 1)
+      };
     }
   } catch {}
 
-  const shot = async (quality) => {
-    const params = { format: "jpeg", quality, optimizeForSpeed: true, captureBeyondViewport: false };
-    if (clip) params.clip = clip;
-    return (await cdp(tabId, "Page.captureScreenshot", params)).data;
-  };
-
-  let base64 = await shot(45);
-
-  // If still too large (>350KB base64 ≈ ~262KB binary), reduce quality further
-  if (base64.length > 350000) {
-    base64 = await shot(28);
+  if (som) {
+    try {
+      const marked = await sendContentMessage(tabId, { type: "showSom" });
+      somCount = marked?.result?.count || 0;
+    } catch {}
   }
 
-  // The coordinate space this image is in — the single fact that made screenshot
-  // bugs invisible for so long. The response reports dimensions; it says nothing
-  // about the pixel ratio the capture was rasterised at, the clip scale used to
-  // undo it, or whether a quality retry fired. An agent reading coordinates off
-  // this image is trusting every one of those.
+  let base64;
+  try {
+    const params = { format: "jpeg", quality: 70, optimizeForSpeed: true, captureBeyondViewport: false };
+    if (clip) params.clip = clip;
+    base64 = (await cdp(tabId, "Page.captureScreenshot", params)).data;
+  } finally {
+    if (som) {
+      try { await sendContentMessage(tabId, { type: "hideSom" }); } catch {}
+    }
+  }
+
+  const scale = clip && viewport ? Math.min(1, MAX_SCREENSHOT_WIDTH / viewport.width) : 1;
+  const imageWidth = clip ? Math.round(clip.width * scale) : null;
+  const imageHeight = clip ? Math.round(clip.height * scale) : null;
+  screenshotScaleByTab.set(tabId, {
+    x: imageWidth ? viewport.width / imageWidth : 1,
+    y: imageHeight ? viewport.height / imageHeight : 1
+  });
+
   dbg(
     "cdp",
-    `screenshot ${clip ? `${clip.width}x${clip.height} CSS px, dpr ${Math.round((1 / clip.scale) * 100) / 100}, clip scale ${Math.round(clip.scale * 1000) / 1000}` : "NO CLIP — image is in device pixels, not CSS pixels"}` +
-      ` -> ${Math.round((base64.length * 3) / 4 / 1024)}KB${base64.length > 350000 ? " (after quality retry)" : ""}`,
+    `screenshot ${clip ? `${clip.width}x${clip.height} CSS px -> ${imageWidth}x${imageHeight} image px, output scale ${scale}` : "NO CLIP — image is in device pixels, not CSS pixels"}` +
+      ` -> ${Math.round((base64.length * 3) / 4 / 1024)}KB, JPEG quality 70${som ? `, SoM labels ${somCount}` : ""}`,
     { tab: tabId }
   );
 
@@ -709,7 +715,7 @@ async function takeScreenshot(tabId) {
     screenshotStore.delete(keys.shift());
   }
 
-  return { base64, imageId };
+  return { base64, imageId, imageWidth, imageHeight, viewport, somCount };
 }
 
 // Write a captured base64 screenshot to disk via the native host and resolve
@@ -1519,7 +1525,7 @@ const toolHandlers = {
 
     switch (action) {
       case "screenshot": {
-        const { base64, imageId } = await takeScreenshot(tabId);
+        const { base64, imageId, imageWidth, imageHeight, viewport, somCount } = await takeScreenshot(tabId, { som: args.som === true });
         // Get viewport dimensions for the response message
         let dims = "";
         try {
@@ -1539,9 +1545,10 @@ const toolHandlers = {
             saveNote = `\n(Unable to save to disk: ${e.message})`;
           }
         }
+        const imageDims = imageWidth && imageHeight ? `${imageWidth}x${imageHeight}` : dims || "unknown";
         return {
           content: [
-            { type: "text", text: `Successfully captured screenshot (${dims}, jpeg) - ID: ${imageId}${saveNote}` },
+            { type: "text", text: `Screenshot ${imageDims} image px, viewport ${dims || `${viewport?.width}x${viewport?.height}`} CSS px, JPEG quality 70${args.som ? `, Set-of-Mark labels: ${somCount}` : ""}. Use click_xy with image-pixel coordinates.${saveNote} ID: ${imageId}` },
             { type: "image", data: base64, mimeType: "image/jpeg" },
           ],
         };
@@ -1849,6 +1856,7 @@ const toolHandlers = {
     const resp = await sendContentMessage(tabId, {
       type: "generateAccessibilityTree",
       options: {
+        mode: args.mode,
         filter: args.filter,
         depth: args.depth,
         max_chars: args.max_chars,
@@ -1866,6 +1874,21 @@ const toolHandlers = {
       if (vp?.result?.value) tree += `\n\nViewport: ${vp.result.value}`;
     } catch {}
     return { content: [{ type: "text", text: tree }] };
+  },
+
+  async auto_advance(args) {
+    const { tabId } = args;
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    const response = await sendContentMessage(tabId, {
+      type: "autoAdvance",
+      options: {
+        max_advances: args.max_advances,
+        timeout_ms: args.timeout_ms
+      }
+    });
+    if (response?.error) return { content: [{ type: "text", text: `Auto-advance failed: ${response.error}` }] };
+    const result = response?.result || { advances: 0, reason: "no result returned" };
+    return { content: [{ type: "text", text: `Auto-advance completed after ${result.advances} advance(s): ${result.reason}.` }] };
   },
 
   async get_page_text(args) {
@@ -2643,6 +2666,76 @@ const toolHandlers = {
 };
 
 // --- Tool dispatch ---
+function routeGroupedTool(tool, input) {
+  input ||= {};
+  const nested = input.args && typeof input.args === "object" ? input.args : {};
+  const params = { ...nested };
+  for (const [key, value] of Object.entries(input)) {
+    if (key !== "action" && key !== "args" && value !== undefined) params[key] = value;
+  }
+
+  if (tool === "page") {
+    const names = { read: "read_page", find: "find", text: "get_page_text", form_input: "form_input" };
+    if (input.action === "read") params.mode = input.mode || params.mode || "compact";
+    return { tool: names[input.action], args: params };
+  }
+
+  if (tool === "browser") {
+    const action = input.action;
+    const direct = {
+      navigate: "navigate",
+      resize_window: "resize_window",
+      upload_image: "upload_image",
+      file_upload: "file_upload"
+    };
+    if (direct[action]) return { tool: direct[action], args: params };
+    if (action === "computer") return { tool: "computer", args: params };
+    const computerActions = {
+      click: "left_click",
+      click_xy: "left_click",
+      type: "type",
+      key: "key",
+      scroll: "scroll",
+      screenshot: "screenshot",
+      wait: "wait",
+      hover: "hover",
+      drag: "left_click_drag",
+      zoom: "zoom",
+      scroll_to: "scroll_to"
+    };
+    if (!computerActions[action]) return { tool: action, args: params };
+    params.action = computerActions[action];
+    if (action === "click" && input.ref !== undefined) params.ref = input.ref;
+    if (action === "screenshot") params.som = input.som === true;
+    if (action === "click_xy") {
+      const x = Number(input.x ?? nested.x ?? nested.coordinate?.[0]);
+      const y = Number(input.y ?? nested.y ?? nested.coordinate?.[1]);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) {
+        return { tool: "computer", args: { action: "left_click", tabId: params.tabId } };
+      }
+      const scale = screenshotScaleByTab.get(params.tabId) || { x: 1, y: 1 };
+      params.coordinate = [Math.round(x * scale.x), Math.round(y * scale.y)];
+    }
+    return { tool: "computer", args: params };
+  }
+
+  if (tool === "tabs") {
+    const names = {
+      context: "tabs_context_mcp",
+      create: "tabs_create_mcp",
+      close: "tabs_close_mcp",
+      focus: "set_tab_focus"
+    };
+    return { tool: names[input.action], args: params };
+  }
+
+  if (tool === "workflow") {
+    return { tool: input.action, args: nested };
+  }
+
+  return { tool, args: input };
+}
+
 async function handleToolRequest(id, tool, args) {
   // recording_ack arrives from the MCP server when Claude confirms receipt of
   // a recording_complete event. Mark it delivered so stopRecording() can
@@ -2653,14 +2746,17 @@ async function handleToolRequest(id, tool, args) {
     return;
   }
 
+  const requestedTool = tool;
+  ({ tool, args } = routeGroupedTool(tool, args));
   const handler = toolHandlers[tool];
   if (!handler) {
-    sendError(id, `Unknown tool: ${tool}`);
+    sendError(id, `Unknown tool: ${requestedTool}`);
     return;
   }
 
+  await sleep(70 + Math.random() * 180);
   const t0 = Date.now();
-  const label = tool === "computer" ? `computer.${args && args.action}` : tool;
+  const label = requestedTool === "browser" ? `browser.${args && args.action}` : tool === "computer" ? `computer.${args && args.action}` : tool;
   dbg("tool", `${label} <- ${argSummary(args)}`, { tab: args && args.tabId });
 
   // Attribute this action to the Claude Code session that asked for it. The
@@ -3351,6 +3447,7 @@ chrome.tabs.onCreated.addListener((tab) =>
 );
 // Close a tab → tab_closed.
 chrome.tabs.onRemoved.addListener((tabId) => {
+  screenshotScaleByTab.delete(tabId);
   recordSwEvent("tab_closed", tabId, { url: null });
   audit.onTabRemoved(tabId).catch(() => {});
 });

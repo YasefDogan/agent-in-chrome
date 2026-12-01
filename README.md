@@ -74,7 +74,8 @@ You can run official Claude (Claude Desktop / Claude Code) and AGY in Chrome **a
                                ▼
 ┌─────────────────────────────────────────────────────────────┐
 │ AGY MCP Server (host/mcp-server.js)                         │
-│   • 25 tool schemas (navigate, click, find, screenshot...)  │
+│   • 5 grouped tool schemas (page, browser, tabs, workflow,   │
+│     auto_advance)                                           │
 └──────────────────────────────┬──────────────────────────────┘
                                │ IPC (Windows Named Pipe / Unix Socket)
                                │ \\.\pipe\agy-in-chrome-<username>
@@ -166,37 +167,17 @@ Now launch `agy` or restart your session — all browser automation tools will b
 
 ## Tools Reference
 
-AGY in Chrome exposes 25 tools through the Model Context Protocol:
+AGY exposes five grouped tools through MCP. Every request includes a small randomized delay:
 
-### Navigation & Tab Management
-| Tool | Description |
+| Tool | Purpose |
 | :--- | :--- |
-| `tabs_context_mcp` | List active tabs in the **AGY** tab group or create a new group. |
-| `tabs_create_mcp` | Create a new tab inside the isolated AGY group. |
-| `tabs_close_mcp` | Close a tab safely without touching other tabs. |
-| `navigate` | Navigate to a URL, go back, or go forward. |
-| `set_tab_focus` | Bring the target tab and browser window to the foreground. |
+| `page` | Read compact viewport Mikro-DOM by default (interactive elements only, `[1]`, `[2]` refs, under 800 tokens); use `mode: "full"` for the legacy accessibility tree. Also supports `find`, page text, and form input. |
+| `browser` | Click indexed refs, type, scroll, navigate, and capture screenshots. Screenshots are capped at 1024px wide and JPEG quality 70; `som: true` overlays matching element indices. If visual targeting is needed, use `click_xy` with pixel coordinates from the latest screenshot. The original `computer` actions remain available through `action: "computer"` and `args`. |
+| `tabs` | List/create/close tabs and focus a tab in the current group. |
+| `workflow` | Access shortcuts, diagnostics, configuration, recording, and other legacy utilities by `action`, with the original parameters inside `args`. |
+| `auto_advance` | Watch DOM mutations and video `ended` events to advance repeated next/skip flows without repeated model calls; stops at a detected question or confirmation. |
 
-### Interaction & Simulation
-| Tool | Description |
-| :--- | :--- |
-| `computer` | Real mouse and keyboard actions: `left_click`, `right_click`, `double_click`, `left_click_drag`, `type`, `key`, `scroll`, `wait`, `screenshot`, `zoom`. |
-| `form_input` | Fill form inputs, textareas, checkboxes, dropdowns, and radios. |
-
-### DOM Inspection & Text Extraction
-| Tool | Description |
-| :--- | :--- |
-| `find` | Natural-language element search (e.g. `"Add to Cart"`, `"Search input"`). |
-| `read_page` | Generates a clean accessibility tree with interactive element references (`ref_1`, `ref_2`). |
-| `get_page_text` | Extracts readable page text and title without HTML noise. |
-| `javascript_tool` | Evaluates arbitrary JavaScript in the page context. |
-
-### Diagnostics & Monitoring
-| Tool | Description |
-| :--- | :--- |
-| `read_console_messages` | Read console logs and errors from the current tab. |
-| `read_network_requests` | Inspect HTTP/HTTPS network requests, headers, and statuses. |
-| `gif_creator` | Record interactions and export them as animated GIFs. |
+Grouped actions retain the corresponding legacy capabilities. If compact page inspection is insufficient, select `mode: "full"`; for visual fallback, take a screenshot and call `browser` with `action: "click_xy"`.
 
 ---
 

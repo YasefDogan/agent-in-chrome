@@ -1,6 +1,5 @@
-// The 25 agy-in-chrome tool definitions, extracted as data so both
-// the standard stdio MCP server (host/mcp-server.js) and the codemode +
-// hybrid servers can register them without duplicating the schemas.
+// Legacy agy-in-chrome tool definitions, retained for grouped-action routing
+// and to keep the original browser capabilities available as fallbacks.
 //
 // Each entry is { name, description, paramShape } where paramShape is the
 // object literal of zod values passed to McpServer.tool(). Wrapping it in
@@ -8,7 +7,7 @@
 
 import { z } from "zod";
 
-export const TOOLS = [
+const LEGACY_TOOLS = [
   {
     name: "tabs_context_mcp",
     description:
@@ -649,6 +648,79 @@ export function toolsAsJsonSchemaList() {
     inputSchema: toolInputJsonSchema(t)
   }));
 }
+
+const GROUPED_LEGACY_TOOLS = new Set([
+  "tabs_context_mcp", "tabs_create_mcp", "tabs_close_mcp", "set_tab_focus",
+  "navigate", "computer", "resize_window", "upload_image", "file_upload",
+  "find", "form_input", "get_page_text", "read_page"
+]);
+const WORKFLOW_ACTIONS = LEGACY_TOOLS
+  .map((tool) => tool.name)
+  .filter((name) => !GROUPED_LEGACY_TOOLS.has(name));
+
+export const TOOLS = [
+  {
+    name: "page",
+    description:
+      "Inspect and operate page content. `read` requires tabId and defaults to compact Mikro-DOM: only visible interactive elements, short [1]-style refs, and a response under 800 tokens. Choose mode='full' only when compact misses something. `find` requires tabId and query; `form_input` requires tabId, ref, and value; `text` requires tabId. For read, put depth, ref_id, or max_chars inside args.",
+    paramShape: {
+      action: z.enum(["read", "find", "text", "form_input"]),
+      tabId: z.number().optional(),
+      mode: z.enum(["compact", "full"]).optional(),
+      query: z.string().optional(),
+      ref: z.string().optional(),
+      value: z.union([z.string(), z.boolean(), z.number()]).optional(),
+      args: z.record(z.string(), z.unknown()).optional().describe("Additional operation parameters, such as depth, ref_id, or max_chars for read.")
+    }
+  },
+  {
+    name: "browser",
+    description:
+      "Interact with the browser using indexed refs, visual screenshots, or legacy tools. `click` takes tabId and ref from page(action='read'); `click_xy` takes tabId, x, and y in pixels from the latest screenshot and scales to CSS coordinates. `screenshot` takes tabId and optional som=true. Other actions take tabId and their legacy parameters inside args (for example coordinate, text, duration, or scroll_direction). `computer` retains all original raw-coordinate actions through args, including its legacy action name.",
+    paramShape: {
+      action: z.enum([
+        "click", "click_xy", "type", "key", "scroll", "screenshot", "wait", "hover",
+        "drag", "zoom", "scroll_to", "computer", "navigate", "resize_window",
+        "upload_image", "file_upload"
+      ]),
+      tabId: z.number().optional(),
+      ref: z.string().optional(),
+      x: z.number().optional(),
+      y: z.number().optional(),
+      som: z.boolean().optional(),
+      args: z.record(z.string(), z.unknown()).optional().describe("Legacy action parameters, such as coordinate, text, duration, scroll_direction, region, or save_to_disk.")
+    }
+  },
+  {
+    name: "tabs",
+    description:
+      "Manage the current browser tab group. Pass action-specific parameters inside args; tabId may be top-level.",
+    paramShape: {
+      action: z.enum(["context", "create", "close", "focus"]),
+      tabId: z.number().optional(),
+      args: z.record(z.string(), z.unknown()).optional().describe("Original tab operation parameters, such as createIfEmpty, tabIds, or focus_window.")
+    }
+  },
+  {
+    name: "workflow",
+    description:
+      "Run a workflow, use legacy diagnostics, configuration, recording, and utility tools. `action` selects the operation and its original parameters go inside args.",
+    paramShape: {
+      action: z.enum(WORKFLOW_ACTIONS),
+      args: z.record(z.string(), z.unknown()).optional().describe("The original arguments for the selected workflow/utility action.")
+    }
+  },
+  {
+    name: "auto_advance",
+    description:
+      "Advance through a repeated next-video/forward sequence without an LLM round trip. Watches page mutations and video ended events, clicks only visible next/skip controls, and stops when a question or confirmation appears. Runs until max_advances or timeout_ms.",
+    paramShape: {
+      tabId: z.number(),
+      max_advances: z.number().int().min(1).max(100).optional(),
+      timeout_ms: z.number().int().min(1000).max(300000).optional()
+    }
+  }
+];
 
 // --- In-process TS-API generator (no workerd needed) -------------------------
 //
