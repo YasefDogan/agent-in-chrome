@@ -651,8 +651,108 @@
       return true;
     }
 
+    if (msg.type === "visualCursor") {
+      updateVisualCursor(msg.action, msg.x, msg.y);
+      sendResponse({ ok: true });
+      return true;
+    }
+
     return false;
   });
+
+  // --- Visual cursor overlay (Claude-style pointer + click ripple) ---
+  let cursorState = null;
+
+  function ensureVisualCursor() {
+    if (cursorState && document.documentElement.contains(cursorState.host)) {
+      return cursorState;
+    }
+    const host = document.createElement("div");
+    host.id = "__agy_visual_cursor_host";
+    host.style.cssText =
+      "position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:visible;";
+    const shadow = host.attachShadow({ mode: "open" });
+
+    const style = document.createElement("style");
+    style.textContent = `
+      .agy-cursor-wrap {
+        position: fixed;
+        top: 0;
+        left: 0;
+        pointer-events: none;
+        will-change: transform, opacity;
+        transition: transform 65ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease;
+        opacity: 0;
+        filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
+      }
+      .agy-cursor-svg {
+        display: block;
+        transform-origin: 3px 2px;
+        transition: transform 90ms ease;
+      }
+      .agy-cursor-wrap.pressed .agy-cursor-svg {
+        transform: scale(0.86);
+      }
+      .agy-click-ripple {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 28px;
+        height: 28px;
+        margin-left: -14px;
+        margin-top: -14px;
+        border-radius: 9999px;
+        border: 2.5px solid #d97757;
+        background: rgba(217, 119, 87, 0.22);
+        pointer-events: none;
+        animation: agyRipple 420ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+      }
+      @keyframes agyRipple {
+        0% { transform: translate3d(var(--x), var(--y), 0) scale(0.25); opacity: 0.95; }
+        100% { transform: translate3d(var(--x), var(--y), 0) scale(1.7); opacity: 0; }
+      }
+    `;
+
+    const wrap = document.createElement("div");
+    wrap.className = "agy-cursor-wrap";
+    wrap.innerHTML = `
+      <svg class="agy-cursor-svg" width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M4 2.5L20 11.2L12.7 13.4L9.5 20.5L4 2.5Z" fill="#d97757" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
+      </svg>
+    `;
+
+    shadow.appendChild(style);
+    shadow.appendChild(wrap);
+    (document.documentElement || document.body).appendChild(host);
+
+    cursorState = { host, shadow, wrap, hideTimer: null };
+    return cursorState;
+  }
+
+  function updateVisualCursor(action, x, y) {
+    if (typeof x !== "number" || typeof y !== "number") return;
+    const st = ensureVisualCursor();
+    st.wrap.style.transform = `translate3d(${Math.round(x - 3)}px, ${Math.round(y - 2)}px, 0)`;
+    st.wrap.style.opacity = "1";
+
+    if (action === "down") {
+      st.wrap.classList.add("pressed");
+      const ripple = document.createElement("div");
+      ripple.className = "agy-click-ripple";
+      ripple.style.setProperty("--x", `${Math.round(x)}px`);
+      ripple.style.setProperty("--y", `${Math.round(y)}px`);
+      st.shadow.appendChild(ripple);
+      ripple.addEventListener("animationend", () => ripple.remove(), { once: true });
+      setTimeout(() => ripple.remove(), 500);
+    } else if (action === "up") {
+      st.wrap.classList.remove("pressed");
+    }
+
+    clearTimeout(st.hideTimer);
+    st.hideTimer = setTimeout(() => {
+      st.wrap.style.opacity = "0";
+    }, 3000);
+  }
 
   // Expose globally for executeScript fallback
   window.__unblockedChrome = {

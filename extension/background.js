@@ -755,8 +755,80 @@ function writeScreenshotToDisk(base64) {
 const INPUT_ACK_WAIT_MS = 250; // Brave: bounded wait for fire-and-forget (mouseWheel never acks)
 const CHROME_INPUT_ACK_WAIT_MS = 50; // Chrome: acks instantly, a short window suffices
 
+async function showVisualCursor(tabId, action, x, y) {
+  if (typeof x !== "number" || typeof y !== "number") return;
+  const rx = Math.round(x);
+  const ry = Math.round(y);
+  const expr = `(() => {
+    const root = document.documentElement || document.body;
+    if (!root) return false;
+    let host = document.getElementById("__agy_visual_cursor_host");
+    if (!host) {
+      host = document.createElement("div");
+      host.id = "__agy_visual_cursor_host";
+      host.style.cssText = "position:fixed;inset:0;pointer-events:none;z-index:2147483647;overflow:visible;";
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      svg.id = "__agy_visual_cursor_svg";
+      svg.setAttribute("width", "26");
+      svg.setAttribute("height", "26");
+      svg.setAttribute("viewBox", "0 0 24 24");
+      svg.setAttribute("fill", "none");
+      svg.style.cssText = "position:fixed;top:0;left:0;pointer-events:none;will-change:transform,opacity;transition:transform 65ms cubic-bezier(0.22,1,0.36,1),opacity 220ms ease;transform-origin:3px 2px;opacity:0;filter:drop-shadow(0 2px 4px rgba(0,0,0,0.4));";
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", "M4 2.5L20 11.2L12.7 13.4L9.5 20.5L4 2.5Z");
+      path.setAttribute("fill", "#d97757");
+      path.setAttribute("stroke", "#ffffff");
+      path.setAttribute("stroke-width", "1.8");
+      path.setAttribute("stroke-linejoin", "round");
+      svg.appendChild(path);
+      host.appendChild(svg);
+      root.appendChild(host);
+    }
+    const svg = document.getElementById("__agy_visual_cursor_svg");
+    if (!svg) return false;
+    const scale = ${action === "down" ? "0.86" : "1"};
+    svg.style.transform = "translate3d(${rx - 3}px, ${ry - 2}px, 0) scale(" + scale + ")";
+    svg.style.opacity = "1";
+    if (${JSON.stringify(action)} === "down") {
+      const ripple = document.createElement("div");
+      ripple.style.cssText = "position:fixed;left:${rx}px;top:${ry}px;width:28px;height:28px;border-radius:9999px;border:2.5px solid #d97757;background:rgba(217,119,87,0.22);pointer-events:none;";
+      host.appendChild(ripple);
+      if (ripple.animate) {
+        const anim = ripple.animate(
+          [
+            { transform: "translate3d(-50%,-50%,0) scale(0.25)", opacity: 0.95 },
+            { transform: "translate3d(-50%,-50%,0) scale(1.7)", opacity: 0 }
+          ],
+          { duration: 420, easing: "cubic-bezier(0.16,1,0.3,1)", fill: "forwards" }
+        );
+        anim.onfinish = () => ripple.remove();
+      } else {
+        setTimeout(() => ripple.remove(), 420);
+      }
+    }
+    clearTimeout(window.__agyCursorHideTimer);
+    window.__agyCursorHideTimer = setTimeout(() => {
+      const el = document.getElementById("__agy_visual_cursor_svg");
+      if (el) el.style.opacity = "0";
+    }, 3000);
+    return true;
+  })()`;
+  try {
+    await Promise.race([
+      chrome.debugger.sendCommand({ tabId }, "Runtime.evaluate", { expression: expr, silent: true }),
+      sleep(150),
+    ]);
+  } catch (e) {
+    dbg("input", `visualCursor err: ${e && e.message ? e.message : e}`, { tab: tabId });
+  }
+}
+
 async function sendMouseEvent(tabId, params, { awaitAck = true, noAck = false } = {}) {
   await ensureAttached(tabId);
+  if (params.type === "mouseMoved" || params.type === "mousePressed" || params.type === "mouseReleased") {
+    const action = params.type === "mousePressed" ? "down" : params.type === "mouseReleased" ? "up" : "move";
+    await showVisualCursor(tabId, action, params.x, params.y);
+  }
   const t0 = Date.now();
   dbg("input", `${params.type}(${params.x},${params.y})${params.deltaY ? ` dy=${params.deltaY}` : ""}${noAck ? " noack" : awaitAck ? "" : " raced"}`,
       { tab: tabId, x: params.x, y: params.y });

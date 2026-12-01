@@ -7,7 +7,6 @@
 // z.object(paramShape) yields the full input schema.
 
 import { z } from "zod";
-import { zodToJsonSchema } from "zod-to-json-schema";
 
 export const TOOLS = [
   {
@@ -634,11 +633,9 @@ export const TOOLS = [
  * MCP tools/list, codemode TS-API generation, etc.
  */
 export function toolInputJsonSchema(tool) {
-  const schema = zodToJsonSchema(z.object(tool.paramShape), {
-    target: "openApi3",
-    $refStrategy: "none"
+  const schema = z.toJSONSchema(z.object(tool.paramShape), {
+    target: "openapi-3.0"
   });
-  // zodToJsonSchema wraps with $schema by default; strip it for cleanliness
   if (schema && typeof schema === "object") {
     delete schema.$schema;
   }
