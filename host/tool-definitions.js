@@ -8,7 +8,7 @@
 
 import { z } from "zod";
 
-export const TOOLS = [
+const LEGACY_TOOLS = [
   {
     name: "tabs_context_mcp",
     description:
@@ -627,6 +627,147 @@ export const TOOLS = [
     }
   }
 ];
+
+const optional = (schema, description) => schema.optional().describe(description);
+
+export const TOOLS = [
+  {
+    name: "browser_tabs",
+    description: "Manage browser tabs: list/create/close tabs, navigate, resize, focus, or switch Chromium browser. Use context first to get a tabId.",
+    paramShape: {
+      operation: z.enum(["context", "create", "close", "navigate", "switch", "resize", "focus"]),
+      tabId: optional(z.number(), "Target tab ID."),
+      tabIds: optional(z.array(z.number()), "Tab IDs to close."),
+      createIfEmpty: optional(z.boolean(), "Create a group and tab if none exists."),
+      url: optional(z.string(), "URL to visit, or 'back'/'forward'."),
+      width: optional(z.number(), "New window width in pixels."),
+      height: optional(z.number(), "New window height in pixels."),
+      focus_window: optional(z.boolean(), "Also raise the browser window.")
+    }
+  },
+  {
+    name: "browser_page",
+    description: "Read a concise list of visible, interactive page elements, search for a visible control, or extract article text. Element numbers from read/find can be used by browser_interact.",
+    paramShape: {
+      operation: z.enum(["read", "find", "text"]),
+      tabId: z.number(),
+      query: optional(z.string(), "Text or purpose to find."),
+      filter: optional(z.enum(["interactive", "all"]), "Accepted for compatibility; output is always visible interactive controls."),
+      depth: optional(z.number(), "Accepted for compatibility; compact output is flat."),
+      ref_id: optional(z.string(), "Optional region ref."),
+      max_chars: optional(z.number(), "Accepted for compatibility; output remains below the fixed compact-output limit.")
+    }
+  },
+  {
+    name: "browser_interact",
+    description: "Interact with the page: click/type/scroll/take a screenshot, set a form value, or upload a file. Prefer an element index from browser_page over coordinates. Set som=true on a screenshot to label visible controls.",
+    paramShape: {
+      operation: z.enum(["computer", "form_input", "upload_image", "file_upload"]),
+      tabId: z.number(),
+      action: optional(z.enum(["left_click", "right_click", "double_click", "triple_click", "type", "screenshot", "wait", "scroll", "key", "left_click_drag", "zoom", "scroll_to", "hover"]), "Computer action."),
+      index: optional(z.number(), "Visible element number from browser_page, e.g. 1."),
+      ref: optional(z.string(), "Element ref when a numeric index is unavailable."),
+      coordinate: optional(z.array(z.number()).min(2).max(2), "Viewport coordinate [x,y]."),
+      start_coordinate: optional(z.array(z.number()).min(2).max(2), "Drag start coordinate."),
+      region: optional(z.array(z.number()).min(4).max(4), "Zoom region [x0,y0,x1,y1]."),
+      text: optional(z.string(), "Text to type, or key sequence."),
+      value: optional(z.union([z.string(), z.boolean(), z.number()]), "Form value."),
+      modifiers: optional(z.string(), "Modifier keys such as ctrl or shift."),
+      duration: optional(z.number(), "Wait duration in seconds."),
+      repeat: optional(z.number(), "Key repeat count."),
+      scroll_direction: optional(z.enum(["up", "down", "left", "right"]), "Scroll direction."),
+      scroll_amount: optional(z.number(), "Scroll amount."),
+      save_to_disk: optional(z.boolean(), "Save screenshot to disk."),
+      som: optional(z.boolean(), "Draw numbered Set-of-Mark labels on the screenshot."),
+      imageId: optional(z.string(), "Previously captured image ID."),
+      filename: optional(z.string(), "Upload filename."),
+      paths: optional(z.array(z.string()), "Absolute file paths to upload.")
+    }
+  },
+  {
+    name: "auto_advance",
+    description: "Start/stop/status for bounded, in-page next-video automation. While started, a MutationObserver and video ended events advance recognized next-video/episode controls without more model calls. Stops at confirmation/dialog prompts or on its time/click limit.",
+    paramShape: {
+      action: z.enum(["start", "stop", "status"]),
+      tabId: z.number(),
+      maxDurationSeconds: optional(z.number().min(1).max(600), "Maximum run duration (default 300 seconds, maximum 600).")
+    }
+  },
+  {
+    name: "browser_manage",
+    description: "Advanced browser utilities: diagnostics, console/network inspection, page JavaScript, settings, shortcuts, GIF recording, and execution plans.",
+    paramShape: {
+      operation: z.enum(["debug", "timings", "console", "network", "javascript", "get_config", "set_config", "shortcuts_list", "shortcuts_execute", "gif", "retranscribe", "plan"]),
+      tabId: optional(z.number(), "Target tab ID."),
+      limit: optional(z.number(), "Maximum results."),
+      kind: optional(z.enum(["tool", "cdp", "input", "hit", "port"]), "Debug event kind."),
+      filter: optional(z.string(), "Debug event filter."),
+      since_ms: optional(z.number(), "Only recent debug events."),
+      clear: optional(z.boolean(), "Clear results after reading."),
+      pattern: optional(z.string(), "Console message pattern."),
+      onlyErrors: optional(z.boolean(), "Return only console errors."),
+      urlPattern: optional(z.string(), "Network URL filter."),
+      text: optional(z.string(), "Page JavaScript expression."),
+      key: optional(z.string(), "Setting key."),
+      value: optional(z.union([z.boolean(), z.number(), z.string(), z.null()]), "Setting value."),
+      shortcutId: optional(z.string(), "Shortcut identifier."),
+      command: optional(z.string(), "Shortcut command."),
+      action: optional(z.enum(["start_recording", "stop_recording", "export", "clear"]), "GIF recording action."),
+      download: optional(z.boolean(), "Download exported GIF."),
+      filename: optional(z.string(), "Export filename."),
+      recording_id: optional(z.string(), "Recording identifier."),
+      domains: optional(z.array(z.string()), "Domains for an execution plan."),
+      approach: optional(z.array(z.string()), "Plan steps.")
+    }
+  }
+];
+
+const GROUP_OPERATIONS = {
+  browser_tabs: {
+    context: "tabs_context_mcp",
+    create: "tabs_create_mcp",
+    close: "tabs_close_mcp",
+    navigate: "navigate",
+    switch: "switch_browser",
+    resize: "resize_window",
+    focus: "set_tab_focus"
+  },
+  browser_page: { read: "read_page", find: "find", text: "get_page_text" },
+  browser_interact: {
+    computer: "computer",
+    form_input: "form_input",
+    upload_image: "upload_image",
+    file_upload: "file_upload"
+  },
+  browser_manage: {
+    debug: "debug",
+    timings: "debug_timings",
+    console: "read_console_messages",
+    network: "read_network_requests",
+    javascript: "javascript_tool",
+    get_config: "get_config",
+    set_config: "set_config",
+    shortcuts_list: "shortcuts_list",
+    shortcuts_execute: "shortcuts_execute",
+    gif: "gif_creator",
+    retranscribe: "retranscribe_recording",
+    plan: "update_plan"
+  }
+};
+
+export function resolveToolCall(name, args = {}) {
+  if (name === "auto_advance") return { name, args };
+  const toolName = GROUP_OPERATIONS[name]?.[args.operation];
+  if (!toolName) throw new Error(`Unknown operation for ${name}`);
+  const { operation, ...toolArgs } = args;
+  if (name === "browser_interact" && Number.isInteger(toolArgs.index)) {
+    toolArgs.ref = String(toolArgs.index);
+  }
+  if (name === "browser_manage" && toolName === "javascript_tool") {
+    toolArgs.action = "javascript_exec";
+  }
+  return { name: toolName, args: toolArgs };
+}
 
 /**
  * Convert a tool's paramShape to a JSON Schema object suitable for
