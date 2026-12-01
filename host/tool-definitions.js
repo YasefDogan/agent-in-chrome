@@ -764,7 +764,9 @@ const GROUP_OPERATIONS = {
 
 export function resolveToolCall(name, args = {}) {
   if (name === "auto_advance") return { name, args };
-  const toolName = GROUP_OPERATIONS[name]?.[args.operation];
+  const operations = GROUP_OPERATIONS[name];
+  if (!operations) return { name, args };
+  const toolName = operations[args.operation];
   if (!toolName) throw new Error(`Unknown operation for ${name}`);
   const { operation, ...toolArgs } = args;
   if (name === "browser_interact" && Number.isInteger(toolArgs.index)) {

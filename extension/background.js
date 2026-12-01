@@ -1893,6 +1893,8 @@ const toolHandlers = {
         }
         // Capture full screenshot then crop region
         const { base64: fullBase64 } = await takeScreenshot(tabId, { som: args.som });
+        const screenshotScale = screenshotScaleByTab.get(tabId) || 1;
+        const imageRegion = args.region.map((value) => Math.round(value * screenshotScale));
         // save_to_disk: write the captured image to disk and report the path.
         // Best-effort — never fails the zoom.
         let zoomSaveNote = "";
@@ -1907,7 +1909,7 @@ const toolHandlers = {
         // Return the full screenshot with region info — client can crop
         return {
           content: [
-            { type: "text", text: `Zoom region: [${args.region.join(", ")}]${zoomSaveNote}` },
+            { type: "text", text: `Viewport region [${args.region.join(", ")}]; crop coordinates in resized image [${imageRegion.join(", ")}].${zoomSaveNote}` },
             { type: "image", data: fullBase64, mimeType: "image/jpeg" },
           ],
         };

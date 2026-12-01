@@ -27,5 +27,9 @@ assert.deepEqual(
   resolveToolCall("auto_advance", { action: "start", tabId: 7, maxDurationSeconds: 30 }),
   { name: "auto_advance", args: { action: "start", tabId: 7, maxDurationSeconds: 30 } }
 );
+assert.deepEqual(
+  resolveToolCall("computer", { action: "screenshot", tabId: 7 }),
+  { name: "computer", args: { action: "screenshot", tabId: 7 } }
+);
 
 console.log("MCP tool definitions passed.");

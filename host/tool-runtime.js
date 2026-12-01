@@ -20,6 +20,7 @@ import net from "node:net";
 
 import { getPipePath } from "./endpoint.js";
 import { noteActivity } from "./parent-watch.js";
+import { resolveToolCall } from "./tool-definitions.js";
 
 const PIPE_PATH = getPipePath();
 
@@ -264,7 +265,8 @@ export async function callTool(toolName, args) {
   noteActivity();
   try {
     const coerced = coerceArgs(args ?? {});
-    const result = await sendToExtension(toolName, coerced);
+    const request = resolveToolCall(toolName, coerced);
+    const result = await sendToExtension(request.name, request.args);
     if (typeof result === "string") return textResult(result);
     if (result && result.content) return result;
     return textResult(JSON.stringify(result, null, 2));
