@@ -258,6 +258,9 @@ function textResult(text) {
  * safe to invoke directly with values straight off the MCP wire.
  */
 export async function callTool(toolName, args) {
+  // A small bounded pause keeps successive browser operations from arriving as
+  // an unrealistically uniform burst, without adding meaningful round-trip time.
+  await new Promise((resolve) => setTimeout(resolve, 70 + Math.random() * 130));
   noteActivity();
   try {
     const coerced = coerceArgs(args ?? {});

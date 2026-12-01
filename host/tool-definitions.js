@@ -1,6 +1,5 @@
-// The 25 agy-in-chrome tool definitions, extracted as data so both
-// the standard stdio MCP server (host/mcp-server.js) and the codemode +
-// hybrid servers can register them without duplicating the schemas.
+// Underlying tool schemas are retained for reference; the standard stdio MCP
+// server advertises five grouped tools to keep its model-facing API compact.
 //
 // Each entry is { name, description, paramShape } where paramShape is the
 // object literal of zod values passed to McpServer.tool(). Wrapping it in
@@ -665,7 +664,7 @@ export const TOOLS = [
       operation: z.enum(["computer", "form_input", "upload_image", "file_upload"]),
       tabId: z.number(),
       action: optional(z.enum(["left_click", "right_click", "double_click", "triple_click", "type", "screenshot", "wait", "scroll", "key", "left_click_drag", "zoom", "scroll_to", "hover"]), "Computer action."),
-      index: optional(z.number(), "Visible element number from browser_page, e.g. 1."),
+      index: optional(z.number().int().positive(), "Visible element number from browser_page, e.g. 1."),
       ref: optional(z.string(), "Element ref when a numeric index is unavailable."),
       coordinate: optional(z.array(z.number()).min(2).max(2), "Viewport coordinate [x,y]."),
       start_coordinate: optional(z.array(z.number()).min(2).max(2), "Drag start coordinate."),
@@ -716,6 +715,14 @@ export const TOOLS = [
       download: optional(z.boolean(), "Download exported GIF."),
       filename: optional(z.string(), "Export filename."),
       recording_id: optional(z.string(), "Recording identifier."),
+      options: optional(z.object({
+        showClickIndicators: z.boolean().optional(),
+        showDragPaths: z.boolean().optional(),
+        showActionLabels: z.boolean().optional(),
+        showProgressBar: z.boolean().optional(),
+        showWatermark: z.boolean().optional(),
+        quality: z.number().min(1).max(30).optional()
+      }), "GIF export options."),
       domains: optional(z.array(z.string()), "Domains for an execution plan."),
       approach: optional(z.array(z.string()), "Plan steps.")
     }
@@ -762,6 +769,7 @@ export function resolveToolCall(name, args = {}) {
   const { operation, ...toolArgs } = args;
   if (name === "browser_interact" && Number.isInteger(toolArgs.index)) {
     toolArgs.ref = String(toolArgs.index);
+    delete toolArgs.index;
   }
   if (name === "browser_manage" && toolName === "javascript_tool") {
     toolArgs.action = "javascript_exec";

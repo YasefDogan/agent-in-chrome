@@ -15,6 +15,9 @@
   let refCounter = 0;
   const elementMap = {}; // refId -> WeakRef<Element>
   const reverseMap = new WeakMap(); // Element -> refId
+  let currentIndexedElements = [];
+  let autoAdvanceController = null;
+  let autoAdvanceLast = { active: false, advances: 0, reason: "not started" };
 
   function getOrAssignRef(el) {
     const existing = reverseMap.get(el);
@@ -26,6 +29,10 @@
   }
 
   function resolveRef(refId) {
+    if (/^\d+$/.test(String(refId))) {
+      const el = currentIndexedElements[Number(refId) - 1]?.el;
+      return el?.isConnected ? el : null;
+    }
     const wr = elementMap[refId];
     if (!wr) return null;
     const el = wr.deref();
@@ -141,118 +148,127 @@
   // --- Interactivity check ---
   function isInteractive(el) {
     const tag = el.tagName.toLowerCase();
-    if (["a", "button", "input", "textarea", "select", "summary", "details"].includes(tag)) return true;
-    if (el.getAttribute("role") && ["button", "link", "textbox", "checkbox", "radio", "tab", "menuitem", "switch", "combobox", "slider", "spinbutton", "searchbox", "option"].includes(el.getAttribute("role"))) return true;
+    if (el.matches(":disabled") || el.getAttribute("aria-disabled") === "true") return false;
+    if (tag === "input" && el.type === "hidden") return false;
+    if ((tag === "a" && el.hasAttribute("href")) ||
+        ["button", "input", "textarea", "select", "summary"].includes(tag)) return true;
+    if ((tag === "audio" || tag === "video") && el.hasAttribute("controls")) return true;
+    if (el.getAttribute("role") && ["button", "link", "textbox", "checkbox", "radio", "tab", "menuitem", "switch", "combobox", "slider", "spinbutton", "searchbox", "option"].includes(el.getAttribute("role").toLowerCase())) return true;
+    if (el.isContentEditable) return true;
     if (el.tabIndex >= 0) return true;
-    if (el.onclick || el.getAttribute("onclick")) return true;
-    if (el.contentEditable === "true") return true;
+    if (typeof el.onclick === "function" || el.hasAttribute("onclick")) return true;
     return false;
   }
 
   // --- Visibility check ---
   function isVisible(el) {
-    if (el.offsetParent === null && el.tagName.toLowerCase() !== "body" && getComputedStyle(el).position !== "fixed") return false;
-    const style = getComputedStyle(el);
-    if (style.display === "none" || style.visibility === "hidden") return false;
+    const rect = el.getBoundingClientRect();
+    if (!rect.width || !rect.height || rect.right <= 0 || rect.bottom <= 0 ||
+        rect.left >= window.innerWidth || rect.top >= window.innerHeight) return false;
+    let visibleRect = {
+      left: Math.max(0, rect.left),
+      top: Math.max(0, rect.top),
+      right: Math.min(window.innerWidth, rect.right),
+      bottom: Math.min(window.innerHeight, rect.bottom)
+    };
+    for (let node = el; node && node.nodeType === 1; node = node.parentElement) {
+      const style = getComputedStyle(node);
+      if (style.display === "none" || style.visibility === "hidden" ||
+          style.visibility === "collapse" || Number(style.opacity) <= 0.01 ||
+          node.getAttribute("aria-hidden") === "true" ||
+          style.pointerEvents === "none") return false;
+      if (node !== el && /(hidden|clip|scroll|auto)/.test(
+        `${style.overflow} ${style.overflowX} ${style.overflowY}`
+      )) {
+        const clip = node.getBoundingClientRect();
+        visibleRect = {
+          left: Math.max(visibleRect.left, clip.left),
+          top: Math.max(visibleRect.top, clip.top),
+          right: Math.min(visibleRect.right, clip.right),
+          bottom: Math.min(visibleRect.bottom, clip.bottom)
+        };
+        if (visibleRect.right <= visibleRect.left ||
+            visibleRect.bottom <= visibleRect.top) return false;
+      }
+    }
     return true;
   }
 
   // --- Accessibility tree generation ---
   function generateAccessibilityTree(options = {}) {
-    const filter = options.filter || "all";
-    const maxDepth = options.depth || 15;
-    const maxChars = options.max_chars || 50000;
+    const maxBytes = 700;
     const startRefId = options.ref_id || null;
-
-    let output = "";
-    let charCount = 0;
+    const lines = [];
+    const encoder = new TextEncoder();
+    let byteCount = 0;
     let truncated = false;
+    currentIndexedElements = [];
 
-    function append(text) {
-      if (truncated) return false;
-      if (charCount + text.length > maxChars) {
-        output += text.substring(0, maxChars - charCount);
-        output += "\n... (truncated)";
-        truncated = true;
-        return false;
-      }
-      output += text;
-      charCount += text.length;
-      return true;
-    }
-
-    function walk(el, depth, indent) {
-      if (truncated) return;
-      if (depth > maxDepth) return;
-      if (!el || el.nodeType !== 1) return;
+    function walk(el) {
+      if (truncated || !el || el.nodeType !== 1) return;
 
       const tag = el.tagName.toLowerCase();
-      // Skip invisible, script, style, svg internals
       if (["script", "style", "noscript", "template"].includes(tag)) return;
-
-      const role = getRole(el);
-      const name = getAccessibleName(el);
-      const interactive = isInteractive(el);
-      const visible = isVisible(el);
-
-      // Filter: if interactive-only mode, skip non-interactive non-container elements
-      const isContainer = el.children.length > 0;
-      if (filter === "interactive" && !interactive && !isContainer) return;
-
-      const shouldShow =
-        (filter === "all" && (role || name)) ||
-        (filter === "interactive" && interactive);
-
-      if (shouldShow && visible) {
+      if (isInteractive(el) && isVisible(el)) {
         const ref = getOrAssignRef(el);
-        let line = `${indent}`;
-
-        if (role) line += `${role}`;
-        if (name) line += ` "${name.substring(0, 100)}"`;
-        line += ` [${ref}]`;
-
-        // Extra info for specific elements
-        if (tag === "a" && el.href) line += ` href="${el.href}"`;
-        if (tag === "img" && el.src) line += ` src="${el.src.substring(0, 100)}"`;
-        if (["input", "textarea"].includes(tag) && el.value) line += ` value="${el.value.substring(0, 100)}"`;
-        if (tag === "input") line += ` type="${el.type || "text"}"`;
-        if (el.getAttribute("aria-expanded")) line += ` expanded=${el.getAttribute("aria-expanded")}`;
-        if (el.getAttribute("aria-checked")) line += ` checked=${el.getAttribute("aria-checked")}`;
-        if (el.getAttribute("aria-selected")) line += ` selected=${el.getAttribute("aria-selected")}`;
-        if (el.disabled) line += " disabled";
-
-        // Select options
-        if (tag === "select") {
-          const opts = Array.from(el.options).map(
-            (o) => `${o.selected ? "*" : " "}${o.value}="${o.textContent.trim()}"`
-          );
-          if (opts.length) line += ` options=[${opts.join(", ")}]`;
+        const index = currentIndexedElements.length + 1;
+        const role = getRole(el) || tag;
+        const name = (getAccessibleName(el) || "")
+          .replace(/[\u0000-\u001f\u007f]/g, " ")
+          .replace(/\s+/g, " ")
+          .replace(/"/g, "'")
+          .trim()
+          .slice(0, 48);
+        const state = tag === "input" && ["checkbox", "radio"].includes(el.type)
+          ? (el.checked ? " checked" : "")
+          : "";
+        const line = `[${index}] ${role}${name ? ` "${name}"` : ""}${state}\n`;
+        const lineBytes = encoder.encode(line).length;
+        if (byteCount + lineBytes > maxBytes) {
+          truncated = true;
+        } else {
+          currentIndexedElements.push({ index, ref, el });
+          lines.push(line);
+          byteCount += lineBytes;
         }
-
-        if (!append(line + "\n")) return;
       }
-
-      // Recurse children (including shadow DOM)
-      const nextIndent = shouldShow && visible ? indent + "  " : indent;
       if (el.shadowRoot) {
-        for (const child of el.shadowRoot.children) {
-          walk(child, depth + 1, nextIndent);
-        }
+        for (const child of el.shadowRoot.children) walk(child);
       }
-      for (const child of el.children) {
-        walk(child, depth + 1, nextIndent);
-      }
+      for (const child of el.children) walk(child);
     }
 
     let root = document.body;
     if (startRefId) {
       const el = resolveRef(startRefId);
       if (el) root = el;
-      else return `Error: ref_id "${startRefId}" not found or element was garbage collected.`;
+      else return `Error: ref_id "${String(startRefId).slice(0, 100)}" not found.`;
     }
 
-    walk(root, 0, "");
+    walk(root);
+    if (!lines.length) return "(no visible interactive elements)";
+    let output = lines.join("");
+    if (truncated && byteCount + 3 <= maxBytes) output += "…";
     return output;
+  }
+
+  function getIndexedElements() {
+    generateAccessibilityTree();
+    return currentIndexedElements.map(({ index, ref, el }) => {
+      const rect = el.getBoundingClientRect();
+      const left = Math.max(0, rect.left);
+      const top = Math.max(0, rect.top);
+      const right = Math.min(window.innerWidth, rect.right);
+      const bottom = Math.min(window.innerHeight, rect.bottom);
+      return {
+        index,
+        ref,
+        x: (left + right) / 2,
+        y: (top + bottom) / 2,
+        role: getRole(el) || el.tagName.toLowerCase(),
+        name: getAccessibleName(el).slice(0, 48)
+      };
+    });
   }
 
   // --- Page text extraction ---
@@ -290,28 +306,11 @@
   function findElements(query) {
     const q = query.toLowerCase();
     const results = [];
-
-    // Collect all elements including those inside shadow roots
-    function collectAll(root) {
-      const elements = [];
-      for (const el of root.querySelectorAll("*")) {
-        elements.push(el);
-        if (el.shadowRoot) {
-          elements.push(...collectAll(el.shadowRoot));
-        }
-      }
-      return elements;
-    }
-
-    const all = collectAll(document);
-
-    for (const el of all) {
+    for (const entry of getIndexedElements()) {
       if (results.length >= 20) break;
-      if (!isVisible(el)) continue;
-
+      const el = resolveRef(entry.ref);
+      if (!el) continue;
       const tag = el.tagName.toLowerCase();
-      if (["script", "style", "noscript", "template"].includes(tag)) continue;
-
       const role = getRole(el) || "";
       const name = getAccessibleName(el) || "";
       const text = el.textContent?.trim()?.substring(0, 200) || "";
@@ -327,23 +326,12 @@
       const searchable = `${role} ${name} ${text} ${placeholder} ${ariaLabel} ${title} ${type} ${tag}`.toLowerCase();
 
       if (searchable.includes(q)) {
-        const ref = getOrAssignRef(el);
-        const rect = el.getBoundingClientRect();
-        const cx = Math.round(rect.x + rect.width / 2);
-        const cy = Math.round(rect.y + rect.height / 2);
         results.push({
-          ref,
+          index: entry.index,
+          ref: entry.ref,
           role: role || tag,
           name: name || text.substring(0, 80),
-          coordinates: [cx, cy],
-          // A match can be scrolled out of view — inside a horizontally
-          // overflowing strip, below the fold, anywhere. Its coordinates are
-          // still returned (they are correct, just not currently reachable),
-          // but clicking them would land on the document root instead of the
-          // element. Flag it here so the caller scrolls first rather than
-          // discovering the miss afterwards.
-          offViewport:
-            cx < 0 || cy < 0 || cx >= window.innerWidth || cy >= window.innerHeight,
+          coordinates: [Math.round(entry.x), Math.round(entry.y)],
         });
       }
     }
@@ -582,11 +570,156 @@
     return `<${el.tagName.toLowerCase()}${id}${cls}>${t ? ` "${t}"` : ""}`;
   }
 
+  function stopAutoAdvance(reason) {
+    const controller = autoAdvanceController;
+    if (controller) {
+      clearTimeout(controller.deadline);
+      clearTimeout(controller.scanTimer);
+      controller.observer?.disconnect();
+      for (const [video, listener] of controller.videos) {
+        video.removeEventListener("ended", listener);
+      }
+      autoAdvanceController = null;
+    }
+    autoAdvanceLast = {
+      active: false,
+      advances: controller?.advances ?? autoAdvanceLast.advances,
+      reason
+    };
+    return autoAdvanceLast;
+  }
+
+  function hasConfirmationPrompt() {
+    return Array.from(document.querySelectorAll(
+      'dialog[open], [role="dialog"], [role="alertdialog"], [aria-modal="true"], ' +
+      '[class*="modal" i], [class*="confirm" i], [class*="prompt" i]'
+    )).some((el) => {
+      if (!isVisible(el)) return false;
+      const role = el.getAttribute("role") || "";
+      const promptText = (el.innerText || el.textContent || "").trim();
+      return /dialog|alertdialog/i.test(role) ||
+        el.hasAttribute("aria-modal") ||
+        /are you sure|confirm|approval required|approve this/i.test(promptText) ||
+        (promptText.length < 300 && promptText.includes("?"));
+    });
+  }
+
+  function startAutoAdvance(maxDurationSeconds = 300) {
+    if (autoAdvanceController) stopAutoAdvance("restarted");
+    const controller = {
+      startedAt: Date.now(),
+      advances: 0,
+      lastActionKey: "",
+      videos: new Map(),
+      observer: null,
+      deadline: null,
+      scanTimer: null
+    };
+    autoAdvanceController = controller;
+    autoAdvanceLast = { active: true, advances: 0, reason: "running" };
+
+    const scan = (videoEnded = false) => {
+      if (autoAdvanceController !== controller) return;
+      if (Date.now() - controller.startedAt >= maxDurationSeconds * 1000) {
+        stopAutoAdvance("time limit reached");
+        return;
+      }
+      if (hasConfirmationPrompt()) {
+        stopAutoAdvance("confirmation or dialog detected");
+        return;
+      }
+
+      const videos = Array.from(document.querySelectorAll("video"));
+      const mayAdvance = videoEnded || videos.some((video) => video.ended) || videos.length === 0;
+      for (const video of videos) {
+        if (controller.videos.has(video)) continue;
+        const ended = () => scan(true);
+        controller.videos.set(video, ended);
+        video.addEventListener("ended", ended);
+      }
+      const candidates = Array.from(document.querySelectorAll(
+        'button, a[href], [role="button"]'
+      )).filter((el) => {
+        if (!isVisible(el) || !isInteractive(el)) return false;
+        const label = [
+          el.getAttribute("aria-label"),
+          el.getAttribute("title"),
+          el.innerText,
+          el.textContent
+        ].filter(Boolean).join(" ").replace(/\s+/g, " ").trim();
+        return mayAdvance &&
+          /^(next(\s+(video|episode|lesson|chapter))?|continue to next|play next|forward)$/i.test(label);
+      });
+      if (!candidates.length) return;
+
+      const target = candidates[0];
+      const videoKey = videos.map((video) => video.currentSrc || video.src || "").join(",");
+      const key = `${location.href}|${target.href || target.textContent.trim()}|${videoKey}`;
+      if (key === controller.lastActionKey) return;
+      if (controller.advances >= 100) {
+        stopAutoAdvance("advance limit reached");
+        return;
+      }
+      controller.lastActionKey = key;
+      controller.advances += 1;
+      autoAdvanceLast = { active: true, advances: controller.advances, reason: "running" };
+      target.click();
+    };
+
+    const scheduleScan = () => {
+      if (controller.scanTimer) return;
+      controller.scanTimer = setTimeout(() => {
+        controller.scanTimer = null;
+        scan(false);
+      }, 100);
+    };
+    controller.observer = new MutationObserver(scheduleScan);
+    controller.observer.observe(document.documentElement, {
+      subtree: true,
+      childList: true,
+      characterData: true,
+      attributes: true,
+      attributeFilter: ["aria-label", "aria-modal", "aria-hidden", "class", "disabled", "src", "style"]
+    });
+    controller.deadline = setTimeout(
+      () => stopAutoAdvance("time limit reached"),
+      maxDurationSeconds * 1000
+    );
+    scan(false);
+    return { active: !!autoAdvanceController, advances: autoAdvanceLast.advances, reason: autoAdvanceLast.reason };
+  }
+
   // --- Message handler ---
   chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (msg.type === "generateAccessibilityTree") {
       const result = generateAccessibilityTree(msg.options || {});
       sendResponse({ result });
+      return true;
+    }
+
+    if (msg.type === "getIndexedElements") {
+      sendResponse({ result: getIndexedElements() });
+      return true;
+    }
+
+    if (msg.type === "autoAdvance") {
+      let result;
+      if (msg.action === "start") {
+        const duration = Math.max(1, Math.min(Number(msg.maxDurationSeconds) || 300, 600));
+        result = startAutoAdvance(duration);
+      } else if (msg.action === "stop") {
+        result = stopAutoAdvance("stopped by request");
+      } else {
+        result = autoAdvanceController
+          ? { active: true, advances: autoAdvanceController.advances, reason: "running" }
+          : autoAdvanceLast;
+      }
+      sendResponse({ result });
+      return true;
+    }
+
+    if (msg.type === "autoAdvanceStop") {
+      sendResponse({ result: stopAutoAdvance(msg.reason || "browser dialog detected") });
       return true;
     }
 
@@ -758,6 +891,8 @@
   window.__unblockedChrome = {
     describePoint,
     generateAccessibilityTree,
+    getIndexedElements,
+    startAutoAdvance,
     getPageText,
     findElements,
     setFormValue,

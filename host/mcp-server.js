@@ -6,14 +6,14 @@
 // All of the actual runtime logic (joining the browser bridge, framing,
 // request routing) lives in host/tool-runtime.js so the codemode + hybrid
 // servers can reuse it without spawning a child process. This file is the
-// stdio MCP front-end: it registers the 18 tools and pipes them to the
+// stdio MCP front-end: it registers five grouped tools and pipes them to the
 // shared runtime.
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
 import { init, callTool, shutdown, coerceArgs } from "./tool-runtime.js";
-import { TOOLS } from "./tool-definitions.js";
+import { TOOLS, resolveToolCall } from "./tool-definitions.js";
 import { watchParent } from "./parent-watch.js";
 
 function exitClean(code = 0) {
@@ -61,7 +61,14 @@ for (const t of TOOLS) {
     t.name,
     t.description,
     t.paramShape,
-    async (args) => callTool(t.name, args)
+    async (args) => {
+      try {
+        const request = resolveToolCall(t.name, args);
+        return callTool(request.name, request.args);
+      } catch (err) {
+        return { content: [{ type: "text", text: `Error: ${err.message}` }] };
+      }
+    }
   );
 }
 

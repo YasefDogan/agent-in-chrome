@@ -5,7 +5,7 @@
 <h1 align="center">AGY in Chrome</h1>
 
 <p align="center">
-  <em>Direct browser automation bridge for Google Antigravity (<code>agy</code> CLI &amp; Antigravity IDE) and Gemini.<br/>
+  <em>Provider-neutral browser automation over the Model Context Protocol (MCP), including for local LLM clients.<br/>
   <strong>Drive your real Chrome browser with full logins, no domain blocks, and 100% Claude-coexistence.</strong></em>
   <br/>
   <sub>Clean-room open-source MCP browser extension. Standard Model Context Protocol (MCP) support.</sub>
@@ -23,11 +23,11 @@
 ---
 
 > [!NOTE]
-> **Attribution & Origin:** This project is built upon the open-source codebase of [**noemica-io/open-claude-in-chrome**](https://github.com/noemica-io/open-claude-in-chrome). It has been refactored, decoupled, and redesigned specifically for **Google Antigravity (`agy` CLI & Antigravity IDE)** and **Gemini**, enabling full coexistence with Claude without port, socket, or tab conflicts.
+> **Attribution & Origin:** This project is built upon the open-source codebase of [**noemica-io/open-claude-in-chrome**](https://github.com/noemica-io/open-claude-in-chrome). It has been refactored and redesigned for the `agy` CLI/IDE while retaining the standard MCP interface for other compatible clients, including local-model hosts.
 
 ## Overview
 
-**AGY in Chrome** connects **Google Antigravity (`agy` CLI & Antigravity IDE)** directly to your real, daily Chrome browser via the **Model Context Protocol (MCP)** and **Chrome Native Messaging**.
+**AGY in Chrome** connects an MCP-compatible agent directly to your real Chromium browser via the **Model Context Protocol (MCP)** and **Chrome Native Messaging**. The project does not call a hosted LLM API; model selection and local inference are configured by the MCP client.
 
 Unlike standard sandboxed headless browsers, AGY in Chrome gives your AI agent access to your active browser context — including existing logins, authenticated sessions, cookies, and extensions — while giving you full visual transparency over what the agent does.
 
@@ -43,6 +43,9 @@ Unlike standard sandboxed headless browsers, AGY in Chrome gives your AI agent a
   - **Programmatic DOM (`javascript_tool`, `find`)**: Natural-language DOM selector search and instant in-page JavaScript evaluation.
 - **Full Chromium Compatibility**: Runs on Google Chrome, Brave, Arc, Microsoft Edge, and Opera.
 - **Token Efficiency**: Decomposes pages into structured refs and accessibility trees instead of burning context window tokens on continuous screenshot loops.
+- **Local-model friendly**: Advertises five focused MCP tools; page snapshots list only visible interactive controls, use compact numbered indexes, and stay under 800 tokens.
+- **Compact vision**: Screenshots are resized to at most 1024px wide and encoded as JPEG at 70% quality, with optional Set-of-Mark labels.
+- **Automatic video progression**: `auto_advance` watches page mutations and video `ended` events in the browser, and pauses on dialogs or confirmations.
 
 ---
 
@@ -74,7 +77,7 @@ You can run official Claude (Claude Desktop / Claude Code) and AGY in Chrome **a
                                ▼
 ┌─────────────────────────────────────────────────────────────┐
 │ AGY MCP Server (host/mcp-server.js)                         │
-│   • 25 tool schemas (navigate, click, find, screenshot...)  │
+│   • 5 focused MCP tools                                     │
 └──────────────────────────────┬──────────────────────────────┘
                                │ IPC (Windows Named Pipe / Unix Socket)
                                │ \\.\pipe\agy-in-chrome-<username>
@@ -100,7 +103,7 @@ You can run official Claude (Claude Desktop / Claude Code) and AGY in Chrome **a
 ### Prerequisites
 - Node.js (v18 or higher)
 - Google Chrome (or any Chromium browser: Brave, Edge, Arc)
-- Google Antigravity (`agy` CLI / Antigravity IDE)
+- Any MCP-compatible agent/client (local or hosted model)
 
 ### 1. Clone the repository
 ```bash
@@ -143,7 +146,7 @@ Completely quit Chrome (ensure all background processes are closed) and launch C
 
 ## AGY MCP Configuration
 
-To make AGY discover and use your Chrome browser tools, add the server to your Antigravity global MCP configuration file:
+To connect AGY, another MCP client, or a local-model host, register the server in that client's MCP configuration. The following is the AGY CLI/IDE example:
 
 **Location:** `~/.gemini/config/mcp_config.json` (or `C:\Users\<User>\.gemini\config\mcp_config.json` on Windows):
 
@@ -166,37 +169,17 @@ Now launch `agy` or restart your session — all browser automation tools will b
 
 ## Tools Reference
 
-AGY in Chrome exposes 25 tools through the Model Context Protocol:
+AGY in Chrome exposes five focused tools through MCP:
 
-### Navigation & Tab Management
-| Tool | Description |
+| Tool | Purpose |
 | :--- | :--- |
-| `tabs_context_mcp` | List active tabs in the **AGY** tab group or create a new group. |
-| `tabs_create_mcp` | Create a new tab inside the isolated AGY group. |
-| `tabs_close_mcp` | Close a tab safely without touching other tabs. |
-| `navigate` | Navigate to a URL, go back, or go forward. |
-| `set_tab_focus` | Bring the target tab and browser window to the foreground. |
+| `browser_tabs` | List/create/close tabs, navigate, switch browsers, resize, or focus. |
+| `browser_page` | Read concise visible controls, find controls, or extract page text. |
+| `browser_interact` | Click/type/scroll, capture screenshots, set fields, or upload files. |
+| `auto_advance` | Start/stop/status for bounded, in-page next-video progression; stops on dialogs or confirmations. |
+| `browser_manage` | Advanced diagnostics, settings, shortcuts, page JavaScript, and recording utilities. |
 
-### Interaction & Simulation
-| Tool | Description |
-| :--- | :--- |
-| `computer` | Real mouse and keyboard actions: `left_click`, `right_click`, `double_click`, `left_click_drag`, `type`, `key`, `scroll`, `wait`, `screenshot`, `zoom`. |
-| `form_input` | Fill form inputs, textareas, checkboxes, dropdowns, and radios. |
-
-### DOM Inspection & Text Extraction
-| Tool | Description |
-| :--- | :--- |
-| `find` | Natural-language element search (e.g. `"Add to Cart"`, `"Search input"`). |
-| `read_page` | Generates a clean accessibility tree with interactive element references (`ref_1`, `ref_2`). |
-| `get_page_text` | Extracts readable page text and title without HTML noise. |
-| `javascript_tool` | Evaluates arbitrary JavaScript in the page context. |
-
-### Diagnostics & Monitoring
-| Tool | Description |
-| :--- | :--- |
-| `read_console_messages` | Read console logs and errors from the current tab. |
-| `read_network_requests` | Inspect HTTP/HTTPS network requests, headers, and statuses. |
-| `gif_creator` | Record interactions and export them as animated GIFs. |
+Each MCP call includes a small bounded timing jitter. Page snapshots use numbered element indexes; pass an index to `browser_interact` rather than translating it to a ref or coordinate.
 
 ---
 
@@ -213,7 +196,7 @@ agy-in-chrome/
 │   ├── recorder/               # Demonstration recording & options UI
 │   └── icons/                  # Extension icons
 ├── host/                       # Node.js Native Host & MCP Server
-│   ├── mcp-server.js           # Stdio MCP entrypoint for Antigravity
+│   ├── mcp-server.js           # Stdio MCP entrypoint for MCP clients
 │   ├── native-host.js          # Native Messaging host spawned by Chrome
 │   ├── endpoint.js             # Named pipe / socket management
 │   ├── tool-runtime.js         # Core tool dispatcher & bridge client

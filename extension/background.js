@@ -42,6 +42,7 @@ const networkRequests = new Map(); // tabId -> [{url, method, status, type, time
 // created by requestWillBeSent instead of recording each request twice.
 const networkByRequestId = new Map();
 const screenshotStore = new Map(); // imageId -> base64
+const screenshotScaleByTab = new Map(); // tabId -> image pixels per CSS pixel
 const screenshotSaves = new Map(); // reqId -> { resolve, reject } for save_to_disk
 
 // Where the cursor currently is, PER TAB. Viewport coordinates are tab-local,
@@ -467,6 +468,7 @@ chrome.tabs.onRemoved.addListener((tabId) => {
   networkRequests.delete(tabId);
   networkByRequestId.delete(tabId);
   cursorByTab.delete(tabId);
+  screenshotScaleByTab.delete(tabId);
   // Drop any per-tab config override too: tab ids are recycled by the browser,
   // so a stale override would silently apply to an unrelated future tab.
   if (configState.byTab[String(tabId)]) {
@@ -485,6 +487,13 @@ chrome.debugger.onDetach.addListener((source, reason) => {
 // --- CDP event listeners for console and network ---
 chrome.debugger.onEvent.addListener((source, method, params) => {
   const tabId = source.tabId;
+
+  if (method === "Page.javascriptDialogOpening") {
+    sendContentMessage(tabId, {
+      type: "autoAdvanceStop",
+      reason: "browser confirmation dialog detected"
+    }).catch(() => {});
+  }
 
   if (method === "Console.messageAdded" && params.message) {
     const msgs = consoleMessages.get(tabId) || [];
@@ -644,12 +653,10 @@ async function resolveRefToCoordinates(tabId, ref, opts = {}) {
 }
 
 // --- Screenshot helper ---
-// Cap viewport to 1280x800 for screenshots to keep size manageable.
-// Retina displays produce 2x+ resolution PNGs that blow up base64 size.
-const MAX_SCREENSHOT_WIDTH = 1280;
-const MAX_SCREENSHOT_HEIGHT = 800;
+const MAX_SCREENSHOT_WIDTH = 1024;
+const SCREENSHOT_JPEG_QUALITY = 0.7;
 
-async function takeScreenshot(tabId) {
+async function takeScreenshot(tabId, { som = false } = {}) {
   await ensureAttached(tabId);
 
   // Capture at EXACTLY CSS-pixel dimensions, because the agent reads click
@@ -676,18 +683,53 @@ async function takeScreenshot(tabId) {
     }
   } catch {}
 
-  const shot = async (quality) => {
-    const params = { format: "jpeg", quality, optimizeForSpeed: true, captureBeyondViewport: false };
-    if (clip) params.clip = clip;
-    return (await cdp(tabId, "Page.captureScreenshot", params)).data;
-  };
+  const params = { format: "png", captureBeyondViewport: false };
+  if (clip) params.clip = clip;
+  const captured = (await cdp(tabId, "Page.captureScreenshot", params)).data;
+  const binary = atob(captured);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  const bitmap = await createImageBitmap(new Blob([bytes], { type: "image/png" }));
+  const ratio = Math.min(1, MAX_SCREENSHOT_WIDTH / bitmap.width);
+  const width = Math.max(1, Math.round(bitmap.width * ratio));
+  const height = Math.max(1, Math.round(bitmap.height * ratio));
+  const canvas = new OffscreenCanvas(width, height);
+  const context = canvas.getContext("2d");
+  context.drawImage(bitmap, 0, 0, width, height);
+  bitmap.close();
 
-  let base64 = await shot(45);
-
-  // If still too large (>350KB base64 ≈ ~262KB binary), reduce quality further
-  if (base64.length > 350000) {
-    base64 = await shot(28);
+  if (som) {
+    try {
+      const { result = [] } = await sendContentMessage(tabId, { type: "getIndexedElements" }) || {};
+      const markerScale = width / (clip?.width || width);
+      context.font = "11px sans-serif";
+      context.textAlign = "center";
+      context.textBaseline = "middle";
+      for (const item of result) {
+        const x = item.x * markerScale;
+        const y = item.y * markerScale;
+        const label = String(item.index);
+        const boxWidth = Math.max(15, context.measureText(label).width + 6);
+        context.fillStyle = "rgba(20, 20, 20, 0.82)";
+        context.fillRect(x - boxWidth / 2, y - 7, boxWidth, 14);
+        context.fillStyle = "#fff";
+        context.fillText(label, x, y);
+      }
+    } catch (error) {
+      dbg("tool", `Set-of-Mark overlay unavailable: ${error.message}`, { tab: tabId });
+    }
   }
+
+  const jpeg = await canvas.convertToBlob({
+    type: "image/jpeg",
+    quality: SCREENSHOT_JPEG_QUALITY
+  });
+  const jpegBytes = new Uint8Array(await jpeg.arrayBuffer());
+  let base64 = "";
+  for (let i = 0; i < jpegBytes.length; i += 0x8000) {
+    base64 += String.fromCharCode(...jpegBytes.subarray(i, i + 0x8000));
+  }
+  base64 = btoa(base64);
 
   // The coordinate space this image is in — the single fact that made screenshot
   // bugs invisible for so long. The response reports dimensions; it says nothing
@@ -697,19 +739,20 @@ async function takeScreenshot(tabId) {
   dbg(
     "cdp",
     `screenshot ${clip ? `${clip.width}x${clip.height} CSS px, dpr ${Math.round((1 / clip.scale) * 100) / 100}, clip scale ${Math.round(clip.scale * 1000) / 1000}` : "NO CLIP — image is in device pixels, not CSS pixels"}` +
-      ` -> ${Math.round((base64.length * 3) / 4 / 1024)}KB${base64.length > 350000 ? " (after quality retry)" : ""}`,
+      ` -> ${width}x${height} JPEG q70 ${Math.round((base64.length * 3) / 4 / 1024)}KB`,
     { tab: tabId }
   );
 
   const imageId = `screenshot_${Date.now()}`;
   screenshotStore.set(imageId, base64);
+  screenshotScaleByTab.set(tabId, width / (clip?.width || width));
   // Keep only last 10 screenshots (less memory pressure)
   const keys = Array.from(screenshotStore.keys());
   while (keys.length > 10) {
     screenshotStore.delete(keys.shift());
   }
 
-  return { base64, imageId };
+  return { base64, imageId, width, height };
 }
 
 // Write a captured base64 screenshot to disk via the native host and resolve
@@ -1458,11 +1501,41 @@ const toolHandlers = {
     return { content: [{ type: "text", text }] };
   },
 
+  async auto_advance(args) {
+    const { tabId, action } = args;
+    if (!(await isInGroup(tabId))) {
+      return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    }
+    if (action === "start") {
+      await ensureAttached(tabId);
+      await ensureDomain(tabId, "Page");
+    }
+    const response = await sendContentMessage(tabId, {
+      type: "autoAdvance",
+      action,
+      maxDurationSeconds: args.maxDurationSeconds
+    });
+    const state = response?.result || { active: false, reason: "no response" };
+    return {
+      content: [{
+        type: "text",
+        text: `auto_advance ${state.active ? "running" : "stopped"}; advances=${state.advances}; reason=${state.reason}.`
+      }]
+    };
+  },
+
   async computer(args) {
     const { action, tabId } = args;
     if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
 
     let coordinate = args.coordinate;
+    const screenshotScale = screenshotScaleByTab.get(tabId) || 1;
+    if (coordinate && screenshotScale < 1) {
+      coordinate = coordinate.map((value) => value / screenshotScale);
+    }
+    const startCoordinate = args.start_coordinate && screenshotScale < 1
+      ? args.start_coordinate.map((value) => value / screenshotScale)
+      : args.start_coordinate;
     // Resolve ref to coordinates if provided. This scrolls the element into
     // view first: coordinates are viewport-relative, so an element that is off
     // screen has coordinates no dispatch can reach, and the click would land on
@@ -1510,16 +1583,19 @@ const toolHandlers = {
       const probe = await probeHit(tabId, coordinate[0], coordinate[1]);
       hitNote = hitNote_(probe);
       dbg("hit", `@(${coordinate[0]},${coordinate[1]}) ${formatHit(probe)}`, { tab: tabId, x: coordinate[0], y: coordinate[1] });
-    } else if (action === "left_click_drag" && args.start_coordinate) {
-      const probe = await probeHit(tabId, args.start_coordinate[0], args.start_coordinate[1]);
+    } else if (action === "left_click_drag" && startCoordinate) {
+      const probe = await probeHit(tabId, startCoordinate[0], startCoordinate[1]);
       hitNote = hitNote_(probe);
-      dbg("hit", `drag start @(${args.start_coordinate[0]},${args.start_coordinate[1]}) ${formatHit(probe)}`,
-          { tab: tabId, x: args.start_coordinate[0], y: args.start_coordinate[1] });
+      dbg(
+        "hit",
+        `drag start @(${startCoordinate[0]},${startCoordinate[1]}) ${formatHit(probe)}`,
+        { tab: tabId, x: startCoordinate[0], y: startCoordinate[1] }
+      );
     }
 
     switch (action) {
       case "screenshot": {
-        const { base64, imageId } = await takeScreenshot(tabId);
+        const { base64, imageId, width, height } = await takeScreenshot(tabId, { som: args.som });
         // Get viewport dimensions for the response message
         let dims = "";
         try {
@@ -1541,7 +1617,7 @@ const toolHandlers = {
         }
         return {
           content: [
-            { type: "text", text: `Successfully captured screenshot (${dims}, jpeg) - ID: ${imageId}${saveNote}` },
+            { type: "text", text: `Screenshot ${width}x${height} JPEG q70 (viewport ${dims}${args.som ? ", SoM labels" : ""}) - ID: ${imageId}${saveNote}` },
             { type: "image", data: base64, mimeType: "image/jpeg" },
           ],
         };
@@ -1784,10 +1860,10 @@ const toolHandlers = {
       }
 
       case "left_click_drag": {
-        if (!args.start_coordinate || !coordinate) {
+        if (!startCoordinate || !coordinate) {
           return { content: [{ type: "text", text: "start_coordinate and coordinate are required for left_click_drag" }] };
         }
-        const [sx, sy] = args.start_coordinate;
+        const [sx, sy] = startCoordinate;
         const [ex, ey] = coordinate;
         if (await humanizeOn(tabId)) {
           const s = human(effectiveConfig(tabId).humanize_speed, effectiveConfig(tabId).humanize_seed);
@@ -1816,7 +1892,7 @@ const toolHandlers = {
           return { content: [{ type: "text", text: "region [x0, y0, x1, y1] is required for zoom" }] };
         }
         // Capture full screenshot then crop region
-        const { base64: fullBase64 } = await takeScreenshot(tabId);
+        const { base64: fullBase64 } = await takeScreenshot(tabId, { som: args.som });
         // save_to_disk: write the captured image to disk and report the path.
         // Best-effort — never fails the zoom.
         let zoomSaveNote = "";
@@ -1898,30 +1974,24 @@ const toolHandlers = {
     const results = resp?.result || [];
 
     if (results.length === 0) {
-      return { content: [{ type: "text", text: `No elements found matching "${query}"` }] };
+      return { content: [{ type: "text", text: `No visible control matches "${String(query).slice(0, 100)}".` }] };
     }
 
-    let text = `Found ${results.length} element(s) matching "${query}":\n\n`;
-    let anyOff = false;
+    const lines = ["Matches:\n"];
+    let bytes = new TextEncoder().encode(lines[0]).length;
+    let truncated = false;
     for (const r of results) {
-      text += `[${r.ref}] ${r.role} "${r.name}" at (${r.coordinates[0]}, ${r.coordinates[1]})`;
-      if (r.offViewport) {
-        anyOff = true;
-        text += ` [OFF-VIEWPORT]`;
+      const line = `[${r.index}] ${r.role} "${r.name}"\n`;
+      const lineBytes = new TextEncoder().encode(line).length;
+      if (bytes + lineBytes > 700) {
+        truncated = true;
+        break;
       }
-      text += `\n`;
+      lines.push(line);
+      bytes += lineBytes;
     }
-    if (anyOff) {
-      // Handing out coordinates that cannot be clicked is how a silent miss
-      // starts: the click dispatches fine and lands on the document root.
-      text +=
-        `\nNote: entries marked [OFF-VIEWPORT] are scrolled out of view. Clicking their ` +
-        `coordinates would land on the page background, not the element. Bring one into ` +
-        `view first (computer scroll_to with its ref, or scroll its container), then re-run ` +
-        `find to get fresh coordinates.\n`;
-    }
-
-    return { content: [{ type: "text", text }] };
+    if (truncated && bytes + 3 <= 700) lines.push("…");
+    return { content: [{ type: "text", text: lines.join("") }] };
   },
 
   async form_input(args) {
