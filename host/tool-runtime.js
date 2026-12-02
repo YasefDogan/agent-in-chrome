@@ -172,13 +172,13 @@ function failPending() {
   pendingRequests.clear();
 }
 
-function sendToExtension(tool, args) {
+function sendToExtension(tool, args, timeoutMs = REQUEST_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     const id = String(++requestIdCounter);
     const timer = setTimeout(() => {
       pendingRequests.delete(id);
-      reject(new Error("Tool request timed out after 60s"));
-    }, REQUEST_TIMEOUT_MS);
+      reject(new Error(`Tool request timed out after ${Math.round(timeoutMs / 1000)}s`));
+    }, timeoutMs);
     const entry = { resolve, reject, timer, sent: false };
     pendingRequests.set(id, entry);
 
@@ -229,6 +229,8 @@ export async function init() {
 export function coerceArgs(args) {
   if (!args || typeof args !== "object") return args;
   if (typeof args.tabId === "string") args.tabId = Number(args.tabId);
+  if (typeof args.x === "string") args.x = Number(args.x);
+  if (typeof args.y === "string") args.y = Number(args.y);
   if (typeof args.coordinate === "string") {
     try {
       args.coordinate = JSON.parse(args.coordinate);
@@ -243,6 +245,18 @@ export function coerceArgs(args) {
     try {
       args.region = JSON.parse(args.region);
     } catch {}
+  }
+  const nested = args.args;
+  if (nested && typeof nested === "object" && !Array.isArray(nested)) {
+    if (typeof nested.tabId === "string") nested.tabId = Number(nested.tabId);
+    for (const key of ["coordinate", "start_coordinate", "region", "tabIds"]) {
+      if (typeof nested[key] === "string") {
+        try { nested[key] = JSON.parse(nested[key]); } catch {}
+      }
+      if (Array.isArray(nested[key])) nested[key] = nested[key].map((value) =>
+        typeof value === "string" && value.trim() !== "" && Number.isFinite(Number(value)) ? Number(value) : value
+      );
+    }
   }
   return args;
 }
@@ -266,7 +280,8 @@ export async function callTool(toolName, args) {
   try {
     const coerced = coerceArgs(args ?? {});
     const request = resolveToolCall(toolName, coerced);
-    const result = await sendToExtension(request.name, request.args);
+    const timeoutMs = request.name === "auto_advance" ? 310_000 : REQUEST_TIMEOUT_MS;
+    const result = await sendToExtension(request.name, request.args, timeoutMs);
     if (typeof result === "string") return textResult(result);
     if (result && result.content) return result;
     return textResult(JSON.stringify(result, null, 2));

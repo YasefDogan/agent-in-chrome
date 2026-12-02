@@ -180,6 +180,8 @@ AGY in Chrome exposes five focused tools through MCP:
 | `browser_manage` | Advanced diagnostics, settings, shortcuts, page JavaScript, and recording utilities. |
 
 Each MCP call includes a small bounded timing jitter. Page snapshots use numbered element indexes; pass an index to `browser_interact` rather than translating it to a ref or coordinate.
+Screenshots are capped at 1024px wide and served as JPEG quality 70; `som: true` labels visible element indexes.
+The `auto_advance` call stays open up to 310 seconds while the page advances itself.
 
 ---
 

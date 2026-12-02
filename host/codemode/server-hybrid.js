@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Hybrid MCP server: exposes all 18 upstream open-claude-in-chrome tools
+// Hybrid MCP server: exposes the grouped upstream browser tools
 // directly AND adds an `execute_code` tool that can compose multi-step
 // browser automation in a single round trip. The model chooses per call.
 //
@@ -80,7 +80,7 @@ const RECORDING_ACK_TOOL = {
 };
 
 const EXTRA_NOTES = `
-- A sibling \`computer\` tool is also exposed by this MCP server. Use it directly (not from inside \`execute_code\`) when you need to take a screenshot or zoom — image results are not visible from inside the sandbox.
+- A sibling \`browser\` tool is also exposed by this MCP server. Use \`action: "screenshot"\` or \`action: "zoom"\` directly (not from inside \`execute_code\`) when you need a visible image.
 - For deterministic multi-step flows that don't need to look at images between steps (form fills, navigation, scraping, batched clicks), prefer \`execute_code\` to collapse the sequence into one round trip.
 - For single tool calls or steps that depend on observing an image, just call the underlying tool directly.`;
 

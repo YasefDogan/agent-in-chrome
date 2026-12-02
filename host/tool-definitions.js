@@ -1,5 +1,7 @@
-// Underlying tool schemas are retained for reference; the standard stdio MCP
-// server advertises five grouped tools to keep its model-facing API compact.
+// Legacy agy-in-chrome tool definitions, retained for grouped-action routing
+// and to keep the original browser capabilities available as fallbacks. The
+// standard stdio MCP server advertises five grouped tools to keep its
+// model-facing API compact.
 //
 // Each entry is { name, description, paramShape } where paramShape is the
 // object literal of zod values passed to McpServer.tool(). Wrapping it in
@@ -800,6 +802,7 @@ export function toolsAsJsonSchemaList() {
     inputSchema: toolInputJsonSchema(t)
   }));
 }
+
 
 // --- In-process TS-API generator (no workerd needed) -------------------------
 //

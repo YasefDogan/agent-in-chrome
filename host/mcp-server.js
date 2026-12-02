@@ -6,7 +6,7 @@
 // All of the actual runtime logic (joining the browser bridge, framing,
 // request routing) lives in host/tool-runtime.js so the codemode + hybrid
 // servers can reuse it without spawning a child process. This file is the
-// stdio MCP front-end: it registers five grouped tools and pipes them to the
+// stdio MCP front-end: it registers the five grouped tools and pipes them to the
 // shared runtime.
 
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
