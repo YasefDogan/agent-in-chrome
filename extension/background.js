@@ -1,4 +1,4 @@
-// Background service worker for AGY in Chrome extension.
+// Background service worker for Agent in Chrome extension.
 // Handles: native messaging, CDP via chrome.debugger, tool dispatch, tab group management.
 
 import * as humanize from "./humanize/index.js";
@@ -251,6 +251,41 @@ function nativeRequest(msg) {
 }
 
 // --- Tab group management ---
+// The group title doubles as a status light: "Agent ⏳" while a tool is running,
+// "Agent ✅" once the burst finishes. Group titles are matched by prefix because
+// of the suffix, never by exact equality.
+const GROUP_TITLE = "Agent";
+let groupBusy = 0;
+let groupIdleTimer = null;
+
+async function setGroupTitle(title) {
+  if (tabGroupId === null) return;
+  try {
+    await chrome.tabGroups.update(tabGroupId, { title });
+  } catch {}
+}
+
+function groupActivityStart() {
+  groupBusy++;
+  if (groupIdleTimer) {
+    clearTimeout(groupIdleTimer);
+    groupIdleTimer = null;
+  }
+  setGroupTitle(`${GROUP_TITLE} ⏳`);
+}
+
+function groupActivityEnd() {
+  groupBusy = Math.max(0, groupBusy - 1);
+  if (groupBusy > 0) return;
+  if (groupIdleTimer) clearTimeout(groupIdleTimer);
+  // Hold the spinner briefly: back-to-back calls (a click then a read) are one
+  // burst, and flickering the icon between them is noise.
+  groupIdleTimer = setTimeout(() => {
+    groupIdleTimer = null;
+    if (groupBusy === 0) setGroupTitle(`${GROUP_TITLE} ✅`);
+  }, 1200);
+}
+
 async function ensureTabGroup(createIfEmpty) {
   // Check if our tab group still exists
   if (tabGroupId !== null) {
@@ -276,7 +311,7 @@ async function ensureTabGroup(createIfEmpty) {
   const win = await chrome.windows.create({ focused: false, url: "about:blank" });
   const tab = win.tabs[0];
   const groupId = await chrome.tabs.group({ tabIds: [tab.id] });
-  await chrome.tabGroups.update(groupId, { title: "AGY", color: "blue" });
+  await chrome.tabGroups.update(groupId, { title: `${GROUP_TITLE} ✅`, color: "blue" });
   tabGroupId = groupId;
   tabGroupTabs = new Set([tab.id]);
 }
@@ -674,12 +709,14 @@ async function takeScreenshot(tabId, { som = false } = {}) {
   let clip = null;
   try {
     const vp = await cdp(tabId, "Runtime.evaluate", {
-      expression: "JSON.stringify([innerWidth, innerHeight, devicePixelRatio])",
+      expression: "JSON.stringify([innerWidth, innerHeight, devicePixelRatio, scrollX, scrollY])",
       returnByValue: true
     });
-    const [vw, vh, dpr] = JSON.parse(vp.result.value);
+    const [vw, vh, dpr, sx, sy] = JSON.parse(vp.result.value);
     if (vw > 0 && vh > 0) {
-      clip = { x: 0, y: 0, width: vw, height: vh, scale: 1 / (dpr > 0 ? dpr : 1) };
+      // clip is page-relative, so the viewport starts at scrollX/scrollY —
+      // without the offset a scrolled page captures black above the fold.
+      clip = { x: sx || 0, y: sy || 0, width: vw, height: vh, scale: 1 / (dpr > 0 ? dpr : 1) };
     }
   } catch {}
 
@@ -1008,7 +1045,7 @@ const CONFIG_SCHEMA = {
     "Passively record what this agent does in the browser, so a person can watch " +
     "it back. \"off\" (default) records nothing and costs nothing. \"audit\" " +
     "starts an rrweb DOM recording in each tab the first time an action touches " +
-    "it, and stitches those into one timeline per AGY session, viewable " +
+    "it, and stitches those into one timeline per Agent session, viewable " +
     "under Audits on the extension's options page. Recording runs in the " +
     "extension's isolated world, so the page cannot observe it, and captures DOM " +
     "rather than pixels — video and canvas content are not captured. This is a " +
@@ -1935,7 +1972,7 @@ const toolHandlers = {
     });
 
     let tree = resp?.result || "Error: Could not generate accessibility tree";
-    // Append viewport dimensions so AGY knows the coordinate space
+    // Append viewport dimensions so Agent knows the coordinate space
     try {
       await ensureAttached(tabId);
       const vp = await cdp(tabId, "Runtime.evaluate", {
@@ -2763,6 +2800,7 @@ async function handleToolRequest(id, tool, args) {
       .catch(() => {});
   }
   try {
+    groupActivityStart();
     const t0 = Date.now();
     const result = await handler(args);
     // Record the SHAPE of the reply, not the reply. Echoing the response text
@@ -2780,6 +2818,8 @@ async function handleToolRequest(id, tool, args) {
   } catch (err) {
     dbg("tool", `${label} -> THREW`, { tab: args && args.tabId, ms: Date.now() - t0, err: String(err.message).slice(0, 160) });
     sendError(id, `${tool} failed: ${err.message}`);
+  } finally {
+    groupActivityEnd();
   }
 }
 
@@ -2996,7 +3036,7 @@ function scheduleBadgeClear() {
     resultClearTimer = null;
     if (recorder.epoch === ep && !recorder.active && !recorder.busy) {
       chrome.action.setBadgeText({ text: "" });
-      chrome.action.setTitle({ title: "AGY in Chrome — click to start/stop recording" });
+      chrome.action.setTitle({ title: "Agent in Chrome — click to start/stop recording" });
     }
   }, 4000);
 }
@@ -3017,12 +3057,12 @@ function showResultBadge(kind, detail) {
       title: `Recording saved WITHOUT narration — ${detail}. Reference copied; the audio is on disk in audio/.`
     });
   } else {
-    // "copied" — the reference is on your clipboard. Delivery-to-AGY info
+    // "copied" — the reference is on your clipboard. Delivery-to-Agent info
     // arrives later and updates the TOOLTIP only (see stopRecording).
     chrome.action.setBadgeText({ text: "📋" });
     chrome.action.setBadgeBackgroundColor({ color: "#0e8a5f" });
     chrome.action.setTitle({
-      title: "Recording saved · reference copied to clipboard — paste it into AGY."
+      title: "Recording saved · reference copied to clipboard — paste it into Agent."
     });
   }
   scheduleBadgeClear();
@@ -3174,7 +3214,7 @@ async function stopRecording() {
   chrome.runtime
     .sendMessage({ __ocic_offscreen: true, cmd: "set_path", recording_id: bundle.recording_id, path })
     .catch(() => {});
-  // 3) Notify AGY (best-effort); append delivery to the tooltip when it resolves.
+  // 3) Notify Agent (best-effort); append delivery to the tooltip when it resolves.
   // Delivery confirmation can arrive up to ~12s later. It must NEVER repaint
   // the badge (a new recording may be underway by then) — tooltip only, and
   // only while this stop is still the latest transition.
@@ -3182,13 +3222,13 @@ async function stopRecording() {
   if (live() && !recorder.active && !recorder.busy) {
     const deliv =
       connectionState === "delivered"
-        ? " Also delivered to AGY."
+        ? " Also delivered to Agent."
         : connectionState === "sent_unconfirmed"
-          ? " Sent to AGY — delivery not confirmed."
-          : " No AGY session connected.";
+          ? " Sent to Agent — delivery not confirmed."
+          : " No Agent session connected.";
     const head =
       transcriptStatus === "ok"
-        ? "Recording saved · reference copied to clipboard — paste it into AGY."
+        ? "Recording saved · reference copied to clipboard — paste it into Agent."
         : `Recording saved WITHOUT narration — ${transcriptStatus}. Reference copied (it says so); audio is on disk in audio/.`;
     chrome.action.setTitle({ title: head + deliv });
   }
@@ -3269,7 +3309,7 @@ async function getSchemaMd() {
 }
 
 // Fire recording_complete upstream (→ native host → TCP → MCP server → channel
-// notification). Then wait briefly for AGY's recording_ack to know delivery
+// notification). Then wait briefly for Agent's recording_ack to know delivery
 // (§4). The native-host heartbeat tells us if any session is connected at all.
 async function notifyAgent(bundle, path) {
   if (!nativePort) return "no_session"; // native host not connected
@@ -3437,7 +3477,11 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 // Recover MCP tab group state after service worker restart
 async function recoverTabGroupState() {
   try {
-    const groups = await chrome.tabGroups.query({ title: "AGY" });
+    // Titles carry a status suffix ("Agent ⏳" / "Agent ✅"), so match the
+    // prefix rather than the exact title.
+    const groups = (await chrome.tabGroups.query({})).filter((g) =>
+      (g.title || "").trim().startsWith(GROUP_TITLE)
+    );
     if (groups.length > 0) {
       tabGroupId = groups[0].id;
       const tabs = await chrome.tabs.query({ groupId: tabGroupId });

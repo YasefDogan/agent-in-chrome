@@ -385,7 +385,14 @@ export const SERVER_INSTRUCTIONS = `agy-in-chrome drives the operator's real bro
 
 The tool that is not obvious is \`execute_code\`: a real JavaScript sandbox where every other tool is exposed as a function (\`chrome.navigate(...)\`, \`chrome.computer(...)\`, \`chrome.find(...)\`, and the rest), so you can run loops, logic, and a whole sequence of actions in one call. Its highest-value use, and the one you most easily miss, is collapsing repetition. The moment you are about to repeat a sequence you have already hand-stepped earlier in this same session, stop: your next call should be that one \`execute_code\`, not another click. Hand-step a flow the first time through; only batch a repeat. You just did this by hand and the page has not changed, so the most reliable batch replays the exact positions you already used (find each element with \`chrome.find(...)\` instead only when the targets may have shifted). Reaching for a screenshot to begin a flow you have run before is the tell that you are about to hand-step it again, so write the execute_code instead. Batch only a deterministic run, where every step is known before you act; where the next move depends on what the page does, look first, then decide. After a batch, verify you landed where you expected, and if not, step manually to find the divergence and retry. The trigger is repetition, not the first pass.
 
-The other tools (open / switch / close tabs, navigate, click, type, scroll, screenshot, read the page) are self-explanatory: use them the obvious way, normally one action per turn, looking at the page whenever the next move depends on what is on screen.`;
+The other tools (open / switch / close tabs, navigate, click, type, scroll, screenshot, read the page) are self-explanatory: use them the obvious way, normally one action per turn, looking at the page whenever the next move depends on what is on screen.
+
+## Read cheaply (context budget, matters most on small models)
+- Text before pixels: one \`javascript_tool\` expression returning a small JSON string, or \`read_page\` (compact, ~200 tokens). A 1024px screenshot costs roughly 1k+ vision tokens and needs a vision-capable model, so take one only when the pixels themselves matter (layout, canvas, visual state, "what do you see").
+- Return only the fields you need (\`a.href\`, \`.innerText.slice(0,120)\`); never dump \`innerHTML\` or the whole DOM, and never take a second screenshot just to confirm a click — confirm with a JS read.
+- Ask several things in one read (\`JSON.stringify({y: scrollY, links: [...], title: document.title})\`) instead of several small calls.
+- Prefer \`find\` over screenshot-plus-coordinate when the target may have moved; the \`ref\` it returns is usable anywhere a coordinate is.
+`;
 
 export function buildExecuteCodeDescription({ apiBlock, namespace, extraNotes }) {
   const notes = extraNotes ?? "";

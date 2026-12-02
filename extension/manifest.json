@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "AGY in Chrome",
+  "name": "Agent in Chrome",
   "version": "1.0.0",
-  "description": "Browser automation bridge for AGY (Antigravity). Direct Chrome integration.",
+  "description": "Browser automation bridge for Agent (Antigravity). Direct Chrome integration.",
   "minimum_chrome_version": "116",
   "permissions": [
     "tabs",
@@ -25,7 +25,7 @@
     "type": "module"
   },
   "action": {
-    "default_title": "AGY in Chrome \u2014 click to start/stop recording"
+    "default_title": "Agent in Chrome \u2014 click to start/stop recording"
   },
   "options_page": "recorder/options.html",
   "content_scripts": [

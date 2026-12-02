@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 
-// MCP Server for AGY in Chrome extension.
-// Started by AGY via stdio MCP transport.
+// MCP Server for Agent in Chrome extension.
+// Started by Agent via stdio MCP transport.
 //
 // All of the actual runtime logic (joining the browser bridge, framing,
 // request routing) lives in host/tool-runtime.js so the codemode + hybrid
@@ -36,10 +36,25 @@ watchParent(() => exitClean());
 
 await init();
 
-const server = new McpServer({
-  name: "agy-in-chrome",
-  version: "1.0.0"
-});
+const server = new McpServer(
+  {
+    name: "agy-in-chrome",
+    version: "1.0.0"
+  },
+  {
+    instructions: `agy-in-chrome drives the operator's real browser (their logins, cookies, sessions).
+
+## Read cheaply (context budget)
+- Read with text, not pixels: one \`javascript_tool\` expression returning a small JSON string, or \`read_page\` (compact, ~200 tokens). A 1024px screenshot costs roughly 1k+ vision tokens and needs a vision-capable model, so take one only when the pixels themselves matter (layout, canvas, visual state, "what do you see").
+- Return only the fields you need (\`a.href\`, \`.innerText.slice(0,120)\`), never whole \`innerHTML\`/DOM dumps, and never a second screenshot just to confirm a click — confirm with a JS read.
+- One JS read can answer several questions at once (\`JSON.stringify({y:scrollY, links:[...]})\`); prefer that over several small calls.
+
+## Act cheaply
+- Use \`find\` for a target that may have moved; its \`ref\` works anywhere a coordinate does, and it saves a screenshot round trip.
+- Batch a deterministic sequence into one call where the client supports it; verify the end state with a single text read.
+- Prefer the compact outputs on offer; escalate to a screenshot only after a text read missed something.`
+  }
+);
 
 // Coerce stringified args (tabId, coordinate, etc.) before zod validation
 // runs on tool-call requests. Some MCP clients serialize numbers/arrays

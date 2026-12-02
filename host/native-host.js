@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 
-// Native Messaging Host for AGY in Chrome extension.
+// Native Messaging Host for Agent in Chrome extension.
 // Launched by Chrome when the extension calls connectNative().
 // Bridges between Chrome native messaging (stdin/stdout, 4-byte LE length prefix
-// + JSON) and the AGY sessions attached to the bridge it owns.
+// + JSON) and the Agent sessions attached to the bridge it owns.
 
 import net from "node:net";
 import fs from "node:fs";

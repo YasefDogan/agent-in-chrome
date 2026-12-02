@@ -82,7 +82,7 @@ generate_manifest() {
   cat << EOF
 {
   "name": "$HOST_NAME",
-  "description": "AGY in Chrome Native Messaging Host",
+  "description": "Agent in Chrome Native Messaging Host",
   "path": "$1",
   "type": "stdio",
   "allowed_origins": [$ORIGINS

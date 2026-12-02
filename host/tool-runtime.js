@@ -7,7 +7,7 @@
 //
 // It used to be far more than this: every consumer raced to bind a TCP port,
 // and the winner multiplexed all the others through itself. That made an
-// ordinary AGY session load-bearing for the whole machine. All of it —
+// ordinary Agent session load-bearing for the whole machine. All of it —
 // the election, the yield protocol, the peer-classification sniff, the
 // self-promotion path, the pidfile — existed to manage a role nobody should
 // have had, and went away with it.
@@ -52,12 +52,12 @@ const HOST_DROPPED_ERROR =
 
 const NO_BRIDGE_ERROR =
   "Browser extension is not connected. Make sure a supported Chromium browser " +
-  "is running with the AGY in Chrome extension installed and enabled.";
+  "is running with the Agent in Chrome extension installed and enabled.";
 
 // Unsolicited upstream events from the extension (not tool responses): the
 // imitation-learning recorder posts { type: "recording_complete", ... } when
 // a recording finishes. Subscribers (the channel-enabled MCP server) get
-// notified so they can inject a channel event into the AGY session.
+// notified so they can inject a channel event into the Agent session.
 const recordingEventSubscribers = new Set();
 export function onRecordingEvent(cb) {
   recordingEventSubscribers.add(cb);
@@ -273,9 +273,10 @@ function textResult(text) {
  * safe to invoke directly with values straight off the MCP wire.
  */
 export async function callTool(toolName, args) {
-  // A small bounded pause keeps successive browser operations from arriving as
-  // an unrealistically uniform burst, without adding meaningful round-trip time.
-  await new Promise((resolve) => setTimeout(resolve, 70 + Math.random() * 130));
+  // Optional pacing between calls; off by default so small/local models are not
+  // paying 200ms per round trip. Set AGENT_CALL_JITTER_MS to re-enable it.
+  const jitter = Number(process.env.AGENT_CALL_JITTER_MS || 0);
+  if (jitter > 0) await new Promise((resolve) => setTimeout(resolve, jitter));
   noteActivity();
   try {
     const coerced = coerceArgs(args ?? {});

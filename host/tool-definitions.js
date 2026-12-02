@@ -276,7 +276,7 @@ const LEGACY_TOOLS = [
           showWatermark: z
             .boolean()
             .optional()
-            .describe("Show AGY watermark (default: true)"),
+            .describe("Show Agent watermark (default: true)"),
           quality: z
             .number()
             .optional()

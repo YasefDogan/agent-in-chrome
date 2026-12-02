@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="extension/icons/icon128.png" width="96" alt="AGY in Chrome">
+  <img src="extension/icons/icon128.png" width="96" alt="Agent in Chrome">
 </p>
 
-<h1 align="center">AGY in Chrome</h1>
+<h1 align="center">Agent in Chrome</h1>
 
 <p align="center">
   <em>Provider-neutral browser automation over the Model Context Protocol (MCP), including for local LLM clients.<br/>
@@ -15,7 +15,7 @@
   <a href="#key-features">Key Features</a> ·
   <a href="#how-it-coexists-with-claude-in-chrome">Claude Coexistence</a> ·
   <a href="#quick-start-installation">Install Guide</a> ·
-  <a href="#agy-mcp-configuration">AGY Config</a> ·
+  <a href="#agent-mcp-configuration">Agent Config</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#tools-reference">Tools Reference</a>
 </p>
@@ -27,17 +27,17 @@
 
 ## Overview
 
-**AGY in Chrome** connects an MCP-compatible agent directly to your real Chromium browser via the **Model Context Protocol (MCP)** and **Chrome Native Messaging**. The project does not call a hosted LLM API; model selection and local inference are configured by the MCP client.
+**Agent in Chrome** connects an MCP-compatible agent directly to your real Chromium browser via the **Model Context Protocol (MCP)** and **Chrome Native Messaging**. The project does not call a hosted LLM API; model selection and local inference are configured by the MCP client.
 
-Unlike standard sandboxed headless browsers, AGY in Chrome gives your AI agent access to your active browser context — including existing logins, authenticated sessions, cookies, and extensions — while giving you full visual transparency over what the agent does.
+Unlike standard sandboxed headless browsers, Agent in Chrome gives your AI agent access to your active browser context — including existing logins, authenticated sessions, cookies, and extensions — while giving you full visual transparency over what the agent does.
 
 ---
 
 ## Key Features
 
-- **No Domain Blocklists**: Official Claude in Chrome blocks 58+ domains (Reddit, Twitter/X, banking, crypto, news sites). AGY in Chrome has **zero restrictions** — automate anywhere across the web.
+- **No Domain Blocklists**: Official Claude in Chrome blocks 58+ domains (Reddit, Twitter/X, banking, crypto, news sites). Agent in Chrome has **zero restrictions** — automate anywhere across the web.
 - **Zero Conflict with Claude in Chrome**: Specially re-engineered to run simultaneously alongside Anthropic's official extension on the same machine without colliding over registry entries, sockets, or tab groups.
-- **Dedicated `AGY` Tab Groups**: Automated tabs are grouped under a distinct blue **`AGY`** tab badge in Chrome. AGY never touches, mixes, or accidentally closes your personal or Claude tabs.
+- **Dedicated `Agent` Tab Groups**: Automated tabs are grouped under a distinct blue **`Agent`** tab badge in Chrome. Agent never touches, mixes, or accidentally closes your personal or Claude tabs.
 - **Dual Execution Engine**:
   - **CDP Mouse & Keyboard (`computer`)**: Real mouse clicks (`mousePressed`, `mouseReleased`), moves, scroll gestures, and typing.
   - **Programmatic DOM (`javascript_tool`, `find`)**: Natural-language DOM selector search and instant in-page JavaScript evaluation.
@@ -51,16 +51,16 @@ Unlike standard sandboxed headless browsers, AGY in Chrome gives your AI agent a
 
 ## How It Coexists with Claude in Chrome
 
-You can run official Claude (Claude Desktop / Claude Code) and AGY in Chrome **at the same time**:
+You can run official Claude (Claude Desktop / Claude Code) and Agent in Chrome **at the same time**:
 
-| Parameter | Official Claude in Chrome | AGY in Chrome |
+| Parameter | Official Claude in Chrome | Agent in Chrome |
 | :--- | :--- | :--- |
-| **Extension Name** | Claude in Chrome | **AGY in Chrome** |
+| **Extension Name** | Claude in Chrome | **Agent in Chrome** |
 | **Extension ID** | `fcoeoabgfenejglbffodgkkbkcdhcgfn` | Unique unpacked ID (e.g. `enecij...`) |
 | **Native Host Identifier** | `com.anthropic.claude_browser_extension` | **`com.antigravity.agy_in_chrome`** |
 | **Windows Registry Key** | `HKCU\...\NativeMessagingHosts\com.anthropic.*` | **`HKCU\...\NativeMessagingHosts\com.antigravity.agy_in_chrome`** |
 | **IPC Channel (Named Pipe)** | `\\.\pipe\claude-in-chrome-*` | **`\\.\pipe\agy-in-chrome-<user>`** |
-| **Tab Group Title** | `Claude` / `MCP` | **`AGY`** (Blue badge) |
+| **Tab Group Title** | `Claude` / `MCP` | **`Agent`** (Blue badge) |
 | **Config & Logs Path** | `~/.config/open-claude-in-chrome/` | **`~/.config/agy-in-chrome/`** |
 
 ---
@@ -76,7 +76,7 @@ You can run official Claude (Claude Desktop / Claude Code) and AGY in Chrome **a
                                │ Stdio MCP Protocol
                                ▼
 ┌─────────────────────────────────────────────────────────────┐
-│ AGY MCP Server (host/mcp-server.js)                         │
+│ Agent MCP Server (host/mcp-server.js)                         │
 │   • 5 focused MCP tools                                     │
 └──────────────────────────────┬──────────────────────────────┘
                                │ IPC (Windows Named Pipe / Unix Socket)
@@ -90,7 +90,7 @@ You can run official Claude (Claude Desktop / Claude Code) and AGY in Chrome **a
                                ▼
 ┌─────────────────────────────────────────────────────────────┐
 │ Chrome Browser Extension (extension/background.js)          │
-│   • Manages "AGY" Tab Group                                 │
+│   • Manages "Agent" Tab Group                                 │
 │   • CDP (Chrome DevTools Protocol) Driver                   │
 │   • Real Mouse / Keyboard / DOM / Screenshot dispatch       │
 └─────────────────────────────────────────────────────────────┘
@@ -107,8 +107,8 @@ You can run official Claude (Claude Desktop / Claude Code) and AGY in Chrome **a
 
 ### 1. Clone the repository
 ```bash
-git clone https://github.com/MainMi/agy-in-chrome.git
-cd agy-in-chrome
+git clone https://github.com/YasefDogan/agent-in-chrome.git
+cd agent-in-chrome
 ```
 
 ### 2. Install dependencies
@@ -144,9 +144,9 @@ Completely quit Chrome (ensure all background processes are closed) and launch C
 
 ---
 
-## AGY MCP Configuration
+## Agent MCP Configuration
 
-To connect AGY, another MCP client, or a local-model host, register the server in that client's MCP configuration. The following is the AGY CLI/IDE example:
+To connect Agent, another MCP client, or a local-model host, register the server in that client's MCP configuration. The following is the Agent CLI/IDE example:
 
 **Location:** `~/.gemini/config/mcp_config.json` (or `C:\Users\<User>\.gemini\config\mcp_config.json` on Windows):
 
@@ -169,7 +169,7 @@ Now launch `agy` or restart your session — all browser automation tools will b
 
 ## Tools Reference
 
-AGY in Chrome exposes five focused tools through MCP:
+Agent in Chrome exposes five focused tools through MCP:
 
 | Tool | Purpose |
 | :--- | :--- |
@@ -190,7 +190,7 @@ The `auto_advance` call stays open up to 310 seconds while the page advances its
 ```
 agy-in-chrome/
 ├── extension/                  # Manifest V3 Chrome Extension
-│   ├── manifest.json           # Extension manifest (AGY in Chrome)
+│   ├── manifest.json           # Extension manifest (Agent in Chrome)
 │   ├── background.js           # Service worker, CDP bridge, tab group management
 │   ├── content.js              # In-page accessibility tree & DOM ref resolver
 │   ├── audit/                  # Audit trail logger (rrweb-based)
@@ -215,4 +215,4 @@ agy-in-chrome/
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
-Portions derived from `noemica-io/open-claude-in-chrome`. Custom modifications for Google Antigravity & AGY independence by MainMi.
+Portions derived from `noemica-io/open-claude-in-chrome`. Custom modifications for Google Antigravity & Agent independence by MainMi.

@@ -1,4 +1,4 @@
-// Content script for AGY in Chrome extension.
+// Content script for Agent in Chrome extension.
 // Injected into every page. Provides:
 // - Accessibility tree generation (read_page)
 // - Element ref mapping with WeakRef (persistent across calls)
@@ -177,7 +177,8 @@
           style.visibility === "collapse" || Number(style.opacity) <= 0.01 ||
           node.getAttribute("aria-hidden") === "true" ||
           style.pointerEvents === "none") return false;
-      if (node !== el && /(hidden|clip|scroll|auto)/.test(
+      if (node !== el && node !== document.body && node !== document.documentElement &&
+          /(hidden|clip|scroll|auto)/.test(
         `${style.overflow} ${style.overflowX} ${style.overflowY}`
       )) {
         const clip = node.getBoundingClientRect();

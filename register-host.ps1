@@ -11,7 +11,7 @@ $ManifestFile = Join-Path $HostDir "$HostName.json"
 
 if (-not $ExtensionId) {
     Write-Host "==================================================" -ForegroundColor Cyan
-    Write-Host "  AGY in Chrome - Native Messaging Host Setup" -ForegroundColor Cyan
+    Write-Host "  Agent in Chrome - Native Messaging Host Setup" -ForegroundColor Cyan
     Write-Host "==================================================" -ForegroundColor Cyan
     Write-Host ""
     Write-Host "1. Open chrome://extensions in your Chrome browser"
@@ -46,7 +46,7 @@ $EscapedWrapper = $WrapperBat.Replace("\", "\\")
 $ManifestContent = @"
 {
   "name": "$HostName",
-  "description": "AGY in Chrome Native Messaging Host",
+  "description": "Agent in Chrome Native Messaging Host",
   "path": "$EscapedWrapper",
   "type": "stdio",
   "allowed_origins": [
@@ -77,10 +77,10 @@ foreach ($regPath in $RegTargets) {
 
 Write-Host ""
 Write-Host "==================================================" -ForegroundColor Cyan
-Write-Host " Setup complete! Host registered for AGY." -ForegroundColor Cyan
+Write-Host " Setup complete! Host registered for Agent." -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host ""
-Write-Host "To add this MCP server to AGY, configure:"
+Write-Host "To add this MCP server to Agent, configure:"
 Write-Host @"
 `"mcpServers`": {
   `"agy-in-chrome`": {
