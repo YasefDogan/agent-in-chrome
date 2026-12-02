@@ -14,8 +14,8 @@
 <p align="center">
   <a href="#key-features">Key Features</a> ·
   <a href="#how-it-coexists-with-claude-in-chrome">Claude Coexistence</a> ·
-  <a href="#quick-start-installation">Install Guide</a> ·
-  <a href="#agent-mcp-configuration">Agent Config</a> ·
+  <a href="#kurulum">Kurulum</a> ·
+  <a href="#mcp-yapılandırması">MCP Yapılandırması</a> ·
   <a href="#architecture">Architecture</a> ·
   <a href="#tools-reference">Tools Reference</a>
 </p>
@@ -98,72 +98,93 @@ You can run official Claude (Claude Desktop / Claude Code) and Agent in Chrome *
 
 ---
 
-## Quick Start / Installation
+## Kurulum
 
-### Prerequisites
-- Node.js (v18 or higher)
-- Google Chrome (or any Chromium browser: Brave, Edge, Arc)
-- Any MCP-compatible agent/client (local or hosted model)
+### Gereksinimler
+- Node.js (v18 veya üstü)
+- Google Chrome (veya Brave, Edge, Arc gibi Chromium tabanlı bir tarayıcı)
+- MCP destekli herhangi bir ajan/istemci (yerel veya bulut modeli)
 
-### 1. Clone the repository
+### 1. Depoyu klonla
 ```bash
 git clone https://github.com/YasefDogan/agent-in-chrome.git
 cd agent-in-chrome
 ```
 
-### 2. Install dependencies
+### 2. Bağımlılıkları kur
 ```bash
 cd host
 npm install
 cd ..
 ```
 
-### 3. Load the extension in Chrome
-1. Open Google Chrome and navigate to `chrome://extensions/`.
-2. Toggle **Developer mode** (top-right corner).
-3. Click **Load unpacked** (Завантажити розпаковане).
-4. Select the `extension/` directory from this repository.
-5. Copy the generated **Extension ID** (e.g. `enecijfblfmdfocicipbjdeepchdnlco`).
+### 3. Eklentiyi Chrome'a yükle
+1. Chrome'u aç ve `chrome://extensions/` adresine git.
+2. Sağ üstten **Geliştirici modu**nu aç.
+3. **Paketlenmemiş öğe yükle** (Load unpacked) düğmesine bas.
+4. Bu depodaki `extension/` klasörünü seç.
+5. Oluşan **Extension ID**'yi kopyala (örn. `enecijfblfmdfocicipbjdeepchdnlco`).
 
-### 4. Register the Native Messaging Host
+> Eklentiyi her güncelledikten sonra `chrome://extensions/` üzerinden **Yenile** düğmesine basman gerekir; aksi hâlde eski kod çalışmaya devam eder.
 
-#### On Windows (PowerShell):
-Run the automated registration script (no administrator privileges required):
+### 4. Native Messaging Host'u kaydet
+
+#### Windows (PowerShell):
+Yönetici izni gerektirmeyen otomatik kayıt betiğini çalıştır:
 ```powershell
-powershell -ExecutionPolicy Bypass -File .\register-host.ps1 -ExtensionId "<YOUR_EXTENSION_ID>"
+powershell -ExecutionPolicy Bypass -File .\register-host.ps1 -ExtensionId "<EXTENSION_ID>"
 ```
 
-#### On macOS / Linux (Bash):
+#### macOS / Linux (Bash):
 ```bash
 chmod +x ./install.sh
-./install.sh <YOUR_EXTENSION_ID>
+./install.sh <EXTENSION_ID>
 ```
 
-### 5. Restart Chrome
-Completely quit Chrome (ensure all background processes are closed) and launch Chrome again.
+### 5. Chrome'u yeniden başlat
+Chrome'u tamamen kapat (arka plan süreçlerinin de kapandığından emin ol) ve yeniden aç.
+
+Kurulumu doğrulamak için MCP sunucusunu elle çalıştırabilirsin:
+```bash
+node host/mcp-server.js
+```
 
 ---
 
-## Agent MCP Configuration
+## MCP Yapılandırması
 
-To connect Agent, another MCP client, or a local-model host, register the server in that client's MCP configuration. The following is the Agent CLI/IDE example:
+Ajanı, başka bir MCP istemcisini ya da yerel model sunucusunu bağlamak için MCP yapılandırmasına sunucuyu ekle. Ajan CLI/IDE örneği:
 
-**Location:** `~/.gemini/config/mcp_config.json` (or `C:\Users\<User>\.gemini\config\mcp_config.json` on Windows):
+**Konum:** `~/.gemini/config/mcp_config.json` (Windows'ta `C:\Users\<Kullanıcı>\.gemini\config\mcp_config.json`):
 
 ```json
 {
   "mcpServers": {
-    "agy-in-chrome": {
+    "agent-in-chrome": {
       "command": "node",
       "args": [
-        "C:\\Programm-Code\\AI\\agy-in-chrome\\host\\mcp-server.js"
+        "C:\\agent-in-chrome\\host\\mcp-server.js"
       ]
     }
   }
 }
 ```
 
-Now launch `agy` or restart your session — all browser automation tools will be natively available!
+Yolu kendi klonladığın klasörle değiştir. Kaydettikten sonra ajanı yeniden başlat — tarayıcı araçları doğrudan kullanılabilir olur.
+
+OpenCode kullanıyorsan aynı giriş `~/.config/opencode/opencode.json` içindeki `mcp` bölümüne yazılır:
+
+```json
+"mcp": {
+  "servers": {
+    "agent-in-chrome": {
+      "type": "local",
+      "command": ["node", "C:\\agent-in-chrome\\host\\mcp-server.js"],
+      "disabled": false
+    }
+  }
+}
+```
 
 ---
 

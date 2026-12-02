@@ -146,6 +146,28 @@
   }
 
   // --- Interactivity check ---
+  // Toggle state, in the compact one-line form. Small models decide "did my
+  // click work?" from this line, so pressed/checked must be visible, not only
+  // for form inputs.
+  function describeState(el) {
+    const tag = el.tagName.toLowerCase();
+    const parts = [];
+    if (tag === "input" && ["checkbox", "radio"].includes(el.type)) {
+      parts.push(el.checked ? "checked" : "unchecked");
+    }
+    const pressed = el.getAttribute("aria-pressed");
+    if (pressed !== null) parts.push(`${pressed === "true" ? "pressed" : "not-pressed"}`);
+    const selected = el.getAttribute("aria-selected");
+    if (selected !== null) parts.push(`selected=${selected}`);
+    const expanded = el.getAttribute("aria-expanded");
+    if (expanded !== null) parts.push(`expanded=${expanded}`);
+    if (el.disabled || el.getAttribute("aria-disabled") === "true") parts.push("disabled");
+    if (el.value && ["input", "textarea"].includes(tag) && el.type !== "password") {
+      parts.push(`value="${String(el.value).slice(0, 40)}"`);
+    }
+    return parts.length ? " " + parts.join(" ") : "";
+  }
+
   function isInteractive(el) {
     const tag = el.tagName.toLowerCase();
     if (el.matches(":disabled") || el.getAttribute("aria-disabled") === "true") return false;
@@ -220,9 +242,7 @@
           .replace(/"/g, "'")
           .trim()
           .slice(0, 48);
-        const state = tag === "input" && ["checkbox", "radio"].includes(el.type)
-          ? (el.checked ? " checked" : "")
-          : "";
+        const state = describeState(el);
         const line = `[${index}] ${role}${name ? ` "${name}"` : ""}${state}\n`;
         const lineBytes = encoder.encode(line).length;
         if (byteCount + lineBytes > maxBytes) {
@@ -305,7 +325,13 @@
 
   // --- Element finding ---
   function findElements(query) {
-    const q = query.toLowerCase();
+    const q = String(query || "").toLowerCase().trim();
+    // A small model often sends several words ("beğen like"). Exact substring
+    // matching then fails on a page that does have the control, costing a whole
+    // turn; fall back to any-word matching before giving up.
+    const words = q.split(/\s+/).filter((w) => w.length > 2);
+    const matches = (haystack) =>
+      haystack.includes(q) || (words.length > 1 && words.some((w) => haystack.includes(w)));
     const results = [];
     for (const entry of getIndexedElements()) {
       if (results.length >= 20) break;
@@ -326,7 +352,7 @@
 
       const searchable = `${role} ${name} ${text} ${placeholder} ${ariaLabel} ${title} ${type} ${tag}`.toLowerCase();
 
-      if (searchable.includes(q)) {
+      if (matches(searchable)) {
         results.push({
           index: entry.index,
           ref: entry.ref,
@@ -782,6 +808,20 @@
           .forEach((e) => e.removeAttribute("data-ocic-upload-target"));
       } catch {}
       sendResponse({ ok: true });
+      return true;
+    }
+
+    if (msg.type === "describeRef") {
+      const el = resolveRef(msg.ref);
+      const result = el
+        ? {
+            ok: true,
+            role: getRole(el) || el.tagName.toLowerCase(),
+            name: (getAccessibleName(el) || "").replace(/\s+/g, " ").trim().slice(0, 48),
+            state: describeState(el)
+          }
+        : { ok: false };
+      sendResponse({ result });
       return true;
     }
 

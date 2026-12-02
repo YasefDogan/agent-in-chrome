@@ -890,7 +890,7 @@ async function showVisualCursor(tabId, action, x, y) {
     window.__agyCursorHideTimer = setTimeout(() => {
       const el = document.getElementById("__agy_visual_cursor_svg");
       if (el) el.style.opacity = "0";
-    }, 3000);
+    }, 5000);
     return true;
   })()`;
   try {
@@ -1220,8 +1220,23 @@ function sleep(ms) {
 // stream is where everything the response leaves out is supposed to end up, so
 // the descriptor is computed once and always recorded, whatever the response
 // chooses to say.
-async function probeHit(tabId, x, y) {
+// After an action aimed at a ref, report what that ref IS and its state now.
+// Silence reads as failure to a small model: it repeats the click instead of
+// checking, so one short line ("[12] button \"Beğen\" pressed") is worth the
+// few tokens it costs.
+async function refStateNote(tabId, ref) {
+  if (ref === undefined || ref === null || ref === "") return "";
   try {
+    const resp = await sendContentMessage(tabId, { type: "describeRef", ref });
+    const r = resp && resp.result;
+    if (!r || !r.ok) return "";
+    return ` [${ref}] ${r.role}${r.name ? ` "${r.name}"` : ""}${r.state || ""}`;
+  } catch {
+    return "";
+  }
+}
+
+async function probeHit(tabId, x, y) {  try {
     const resp = await sendContentMessage(tabId, { type: "describePoint", x, y });
     const r = resp && resp.result;
     return r ? { ok: true, r } : { ok: false, err: "content script returned no result" };
@@ -1663,7 +1678,8 @@ const toolHandlers = {
       case "left_click": {
         if (!coordinate) return { content: [{ type: "text", text: "coordinate is required for left_click" }] };
         await mouseClick(tabId, coordinate[0], coordinate[1], { modifiers });
-        return { content: [{ type: "text", text: `Clicked at (${coordinate[0]}, ${coordinate[1]})${hitNote}` }] };
+        const refNote = await refStateNote(tabId, args.ref);
+        return { content: [{ type: "text", text: `Clicked at (${coordinate[0]}, ${coordinate[1]})${refNote}${hitNote}` }] };
       }
 
       // Hidden diagnostic (not in the tool schema): serially times every CDP
@@ -1806,7 +1822,17 @@ const toolHandlers = {
       }
 
       case "scroll": {
-        if (!coordinate) return { content: [{ type: "text", text: "coordinate is required for scroll" }] };
+        // Default to the viewport centre: a missing coordinate is a wording
+        // mistake, not a reason to spend a turn on an error the model then
+        // repeats.
+        if (!coordinate) {
+          const vp = await cdp(tabId, "Runtime.evaluate", {
+            expression: "JSON.stringify([Math.round(innerWidth/2), Math.round(innerHeight/2)])",
+            returnByValue: true
+          }).catch(() => null);
+          const parsed = vp?.result?.value ? JSON.parse(vp.result.value) : null;
+          coordinate = parsed || [400, 400];
+        }
         const dir = args.scroll_direction || "down";
         const amount = Math.min(args.scroll_amount || 3, 10);
         const deltaX = dir === "left" ? -amount * 100 : dir === "right" ? amount * 100 : 0;
@@ -2013,7 +2039,19 @@ const toolHandlers = {
     const results = resp?.result || [];
 
     if (results.length === 0) {
-      return { content: [{ type: "text", text: `No visible control matches "${String(query).slice(0, 100)}".` }] };
+      // Return the compact listing in the same response: the next thing a model
+      // does after a miss is read the page anyway, so save the round trip.
+      let listing = "";
+      try {
+        const page = await sendContentMessage(tabId, { type: "generateAccessibilityTree", options: {} });
+        listing = page?.result || "";
+      } catch {}
+      return {
+        content: [{
+          type: "text",
+          text: `No visible control matches "${String(query).slice(0, 100)}".` + (listing ? `\n\nVisible controls:\n${listing}` : "")
+        }]
+      };
     }
 
     const lines = ["Matches:\n"];
