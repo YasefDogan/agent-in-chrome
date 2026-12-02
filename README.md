@@ -183,6 +183,19 @@ Each MCP call includes a small bounded timing jitter. Page snapshots use numbere
 Screenshots are capped at 1024px wide and served as JPEG quality 70; `som: true` labels visible element indexes.
 The `auto_advance` call stays open up to 310 seconds while the page advances itself.
 
+### Running with small or local models
+
+The server advertises five tools instead of thirty, and its MCP `instructions` tell the model to read text before pixels, so a 7B-class model can still finish a task:
+
+| Read | Cost | Use when |
+| :--- | :--- | :--- |
+| `javascript_tool` (one expression returning compact JSON) | tens of tokens | you know which fields you need |
+| `read_page` (compact, ≤700 bytes) | ~200 tokens | you need to discover what is clickable |
+| screenshot | ~1k+ vision tokens | pixels matter (canvas, layout, "what do you see") |
+
+Back-to-back calls carry no artificial delay (`AGENT_CALL_JITTER_MS` re-enables it), and after a click a single text read confirms the result instead of a second screenshot.
+The tab group title shows `Agent ⏳` while a tool runs and `Agent ✅` when the burst finishes.
+
 ---
 
 ## Project Structure
