@@ -849,8 +849,114 @@
       return true;
     }
 
+    if (msg.type === "workingIndicator") {
+      updateWorkingIndicator(!!msg.active);
+      sendResponse({ ok: true });
+      return true;
+    }
+
     return false;
   });
+
+  // --- "Agent is working on this page" frame ---
+  //
+  // The tab-group title is only visible from the tab strip; while the agent is
+  // driving a page the operator is usually looking at the page. This is the
+  // in-page equivalent: a blue edge glow plus a small pill, shown while a tool
+  // call runs and for a moment after, so a fast call still reads as activity.
+  let workingState = null;
+
+  function ensureWorkingIndicator() {
+    if (workingState && document.documentElement.contains(workingState.host)) {
+      return workingState;
+    }
+    const host = document.createElement("div");
+    host.id = "__agy_working_host";
+    host.style.cssText =
+      "position:fixed;inset:0;pointer-events:none;z-index:2147483646;overflow:hidden;";
+    const shadow = host.attachShadow({ mode: "open" });
+
+    const style = document.createElement("style");
+    style.textContent = `
+      .agy-frame {
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        border-radius: 12px;
+        box-shadow:
+          inset 0 0 0 2px rgba(59, 130, 246, 0.75),
+          inset 0 0 28px rgba(59, 130, 246, 0.30);
+        opacity: 0;
+        transition: opacity 260ms ease;
+        animation: agyFramePulse 2s ease-in-out infinite;
+      }
+      .agy-frame.on { opacity: 1; }
+      @keyframes agyFramePulse {
+        0%, 100% { box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.55), inset 0 0 22px rgba(59, 130, 246, 0.20); }
+        50%      { box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.95), inset 0 0 36px rgba(59, 130, 246, 0.38); }
+      }
+      .agy-pill {
+        position: fixed;
+        left: 50%;
+        bottom: 18px;
+        transform: translate(-50%, 8px);
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 8px 14px;
+        border-radius: 9999px;
+        background: rgba(15, 23, 42, 0.92);
+        border: 1px solid rgba(59, 130, 246, 0.55);
+        color: #e2e8f0;
+        font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+        opacity: 0;
+        transition: opacity 200ms ease, transform 200ms ease;
+        white-space: nowrap;
+      }
+      .agy-pill.on { opacity: 1; transform: translate(-50%, 0); }
+      .agy-dot {
+        width: 8px;
+        height: 8px;
+        border-radius: 9999px;
+        background: #3b82f6;
+        animation: agyDotPulse 1.4s ease-in-out infinite;
+      }
+      @keyframes agyDotPulse {
+        0%, 100% { opacity: 1; transform: scale(1); }
+        50%      { opacity: 0.35; transform: scale(0.8); }
+      }
+    `;
+
+    const frame = document.createElement("div");
+    frame.className = "agy-frame";
+    const pill = document.createElement("div");
+    pill.className = "agy-pill";
+    pill.innerHTML = `<span class="agy-dot"></span><span>Agent is working on this page</span>`;
+
+    shadow.appendChild(style);
+    shadow.appendChild(frame);
+    shadow.appendChild(pill);
+    (document.documentElement || document.body).appendChild(host);
+
+    workingState = { host, shadow, frame, pill, hideTimer: null };
+    return workingState;
+  }
+
+  // active=true shows it; active=false leaves a short tail so a 120 ms call is
+  // still perceivable. Every call resets the timer, so a burst stays lit.
+  function updateWorkingIndicator(active) {
+    const st = ensureWorkingIndicator();
+    if (active) {
+      st.frame.classList.add("on");
+      st.pill.classList.add("on");
+    }
+    if (st.hideTimer) clearTimeout(st.hideTimer);
+    st.hideTimer = setTimeout(() => {
+      st.frame.classList.remove("on");
+      st.pill.classList.remove("on");
+    }, active ? 4000 : 600);
+  }
 
   // --- Visual cursor overlay (Claude-style pointer + click ripple) ---
   let cursorState = null;

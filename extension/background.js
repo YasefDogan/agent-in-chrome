@@ -272,9 +272,7 @@ function groupActivityStart() {
     groupIdleTimer = null;
   }
   setGroupTitle(`${GROUP_TITLE} ⏳`);
-}
-
-function groupActivityEnd() {
+}function groupActivityEnd() {
   groupBusy = Math.max(0, groupBusy - 1);
   if (groupBusy > 0) return;
   if (groupIdleTimer) clearTimeout(groupIdleTimer);
@@ -284,6 +282,15 @@ function groupActivityEnd() {
     groupIdleTimer = null;
     if (groupBusy === 0) setGroupTitle(`${GROUP_TITLE} ✅`);
   }, 1200);
+}
+
+// In-page counterpart of the tab-group title. Fire-and-forget: a page that
+// cannot receive content messages (chrome://, the web store) must not fail the
+// tool call, and the indicator is decoration, not state. Uses the same path as
+// every other content message so a not-yet-injected page gets the script.
+function setWorkingIndicator(tabId, active) {
+  if (!Number.isInteger(tabId)) return;
+  sendContentMessage(tabId, { type: "workingIndicator", active }).catch(() => {});
 }
 
 async function ensureTabGroup(createIfEmpty) {
@@ -2963,6 +2970,7 @@ async function handleToolRequest(id, tool, args) {
   }
   try {
     groupActivityStart();
+    setWorkingIndicator(args && args.tabId, true);
     const t0 = Date.now();
     const result = await handler(args);
     // Record the SHAPE of the reply, not the reply. Echoing the response text
@@ -2981,6 +2989,7 @@ async function handleToolRequest(id, tool, args) {
     dbg("tool", `${label} -> THREW`, { tab: args && args.tabId, ms: Date.now() - t0, err: String(err.message).slice(0, 160) });
     sendError(id, `${tool} failed: ${err.message}`);
   } finally {
+    setWorkingIndicator(args && args.tabId, false);
     groupActivityEnd();
   }
 }
