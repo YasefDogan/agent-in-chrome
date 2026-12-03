@@ -176,10 +176,11 @@ function failPending() {
 //
 // The browser cannot see the model: between two tool calls it is thinking, and
 // the only party that knows the difference between "thinking" and "done" is the
-// host, because it sees the call stream stop. Without this the page indicator
-// and the tab-group spinner fall back to a short idle timer, which flickers
-// mid-turn and lies at the end of it.
-const TURN_IDLE_MS = Number(process.env.AGENT_TURN_IDLE_MS ?? 20000);
+// host, because it sees the call stream stop. 60s is chosen so a local model
+// mid-reasoning does not drop the indicator; there is no end-of-answer signal
+// in MCP, so the end of the turn is inferred from the calls stopping. Lower it
+// with AGENT_TURN_IDLE_MS if the pill lingers too long after a reply.
+const TURN_IDLE_MS = Number(process.env.AGENT_TURN_IDLE_MS ?? 60000);
 let turnIdleTimer = null;
 
 function writeControl(message) {

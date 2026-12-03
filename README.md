@@ -217,7 +217,7 @@ The server advertises five tools instead of thirty, and its MCP `instructions` t
 Back-to-back calls carry no artificial delay (`AGENT_CALL_JITTER_MS` re-enables it), and after a click a single text read confirms the result instead of a second screenshot.
 `wait_for` polls inside the page (150 ms, default 5 s, max 15 s) and returns the moment the selector/text/URL matches; `is` returns `visible/enabled/checked/pressed` for one ref in a single line.
 The tab group title shows `Agent ⏳` while a tool runs and `Agent ✅` when the burst finishes.
-While a call runs, the page itself gets a blue edge glow and an “Agent is working on this page” pill (blue, not the Claude orange), so activity is visible without watching the tab strip.
+While a call runs, the page itself gets a blue edge glow and an “Agent is working on this page” pill (blue, not the Claude orange), so activity is visible without watching the tab strip. It stays lit through the gaps where the model is thinking and only clears when the host sees no tool call for 60 s (`AGENT_TURN_IDLE_MS`), because MCP has no end-of-answer signal.
 
 ---
 
