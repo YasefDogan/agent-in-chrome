@@ -979,25 +979,23 @@
     return workingState;
   }
 
-  // active=true shows it and keeps it up: the gap between two tool calls is the
-  // model thinking, which is still "working". Only an explicit active=false
-  // (the host's end-of-turn signal) takes it down; the long timer is a safety
-  // net for a host that died while the frame was lit.
+  // active=true shows it and keeps it up until told otherwise: the gap between
+  // two tool calls is the model thinking, which is still "working". active=false
+  // is the end of the turn — the host sends it when the agent answers, and as a
+  // fallback when no tool call has arrived for a while.
   function updateWorkingIndicator(active) {
     const st = ensureWorkingIndicator();
-    if (active) {
-      st.frame.classList.add("on");
-      st.pill.classList.add("on");
-      st.frame.classList.remove("burst");
-      void st.frame.offsetWidth;
-      st.frame.classList.add("burst");
-      setTimeout(() => st.frame.classList.remove("burst"), 720);
-    }
-    if (st.hideTimer) clearTimeout(st.hideTimer);
-    st.hideTimer = setTimeout(() => {
+    if (!active) {
       st.frame.classList.remove("on");
       st.pill.classList.remove("on");
-    }, active ? 600000 : 350);
+      return;
+    }
+    st.frame.classList.add("on");
+    st.pill.classList.add("on");
+    st.frame.classList.remove("burst");
+    void st.frame.offsetWidth;
+    st.frame.classList.add("burst");
+    setTimeout(() => st.frame.classList.remove("burst"), 720);
   }
 
   // --- Visual cursor overlay (Claude-style pointer + click ripple) ---

@@ -180,7 +180,7 @@ function failPending() {
 // mid-reasoning does not drop the indicator; there is no end-of-answer signal
 // in MCP, so the end of the turn is inferred from the calls stopping. Lower it
 // with AGENT_TURN_IDLE_MS if the pill lingers too long after a reply.
-const TURN_IDLE_MS = Number(process.env.AGENT_TURN_IDLE_MS ?? 60000);
+const TURN_IDLE_MS = Number(process.env.AGENT_TURN_IDLE_MS ?? 30000);
 let turnIdleTimer = null;
 
 function writeControl(message) {

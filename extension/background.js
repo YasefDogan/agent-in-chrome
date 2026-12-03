@@ -2329,6 +2329,13 @@ const toolHandlers = {
   // relevant state. The snapshot is what turns a timing anomaly into a
   // diagnosis: it says which tabs were active/audible/discarded/frozen and
   // what state their windows were in while the quantum was being paid.
+  // Explicit end-of-turn: the agent calls this right before it answers with
+  // text, which is the only reliable "the reply is here" signal MCP offers.
+  async turn_end() {
+    markAgentIdle();
+    return { content: [{ type: "text", text: "turn ended; page indicator cleared" }] };
+  },
+
   async debug_timings(args) {
     const limit = Math.min(Number(args?.limit) || 200, 600);
     let stored = [];

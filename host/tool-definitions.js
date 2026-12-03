@@ -704,7 +704,7 @@ export const TOOLS = [
     name: "browser_manage",
     description: "Advanced browser utilities: diagnostics, console/network inspection, page JavaScript, settings, shortcuts, GIF recording, and execution plans.",
     paramShape: {
-      operation: z.enum(["debug", "timings", "console", "network", "javascript", "get_config", "set_config", "shortcuts_list", "shortcuts_execute", "gif", "retranscribe", "plan"]),
+      operation: z.enum(["debug", "timings", "console", "network", "javascript", "get_config", "set_config", "shortcuts_list", "shortcuts_execute", "gif", "retranscribe", "plan", "turn_end"]),
       tabId: optional(z.number(), "Target tab ID."),
       limit: optional(z.number(), "Maximum results."),
       kind: optional(z.enum(["tool", "cdp", "input", "hit", "port"]), "Debug event kind."),
@@ -772,7 +772,8 @@ const GROUP_OPERATIONS = {
     shortcuts_execute: "shortcuts_execute",
     gif: "gif_creator",
     retranscribe: "retranscribe_recording",
-    plan: "update_plan"
+    plan: "update_plan",
+    turn_end: "turn_end"
   }
 };
 

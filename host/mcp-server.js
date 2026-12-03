@@ -56,6 +56,7 @@ const server = new McpServer(
 - To answer "did it work?", call \`is\` with the ref: it returns visible/enabled/checked/pressed in one line, cheaper than re-reading the page.
 - A click on a disabled, hidden or covered element returns an Error and does nothing. That is information, not a failure: dismiss the overlay or pick another ref instead of clicking the same thing again.
 - Batch a deterministic sequence into one call where the client supports it; verify the end state with a single text read.
+- When the task is finished and your next message is the answer (no more tools), call \`browser_manage {operation:"turn_end"}\` first. It clears the in-page "Agent is working" indicator; otherwise it lingers until the idle timer expires.
 - Prefer the compact outputs on offer; escalate to a screenshot only after a text read missed something.`
   }
 );
