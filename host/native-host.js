@@ -182,6 +182,10 @@ function attachClient(socket, initialBuffer) {
           const prefixedId = `h${clientId}_${msg.id}`;
           clientRequestMap.set(prefixedId, { clientId, originalId: msg.id });
           writeNativeMessage({ ...msg, id: prefixedId });
+        } else if (msg.type === "agent_idle") {
+          // Server-originated, no id: the turn that was driving the browser is
+          // over, so the page indicator and tab-group spinner can settle.
+          writeNativeMessage({ type: "agent_idle" });
         }
       } catch {
         // skip malformed

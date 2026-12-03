@@ -172,6 +172,41 @@ function failPending() {
   pendingRequests.clear();
 }
 
+// --- Turn boundary -----------------------------------------------------------
+//
+// The browser cannot see the model: between two tool calls it is thinking, and
+// the only party that knows the difference between "thinking" and "done" is the
+// host, because it sees the call stream stop. Without this the page indicator
+// and the tab-group spinner fall back to a short idle timer, which flickers
+// mid-turn and lies at the end of it.
+const TURN_IDLE_MS = Number(process.env.AGENT_TURN_IDLE_MS ?? 20000);
+let turnIdleTimer = null;
+
+function writeControl(message) {
+  if (!linkIsUp()) return;
+  try {
+    socket.write(`${JSON.stringify(message)}\n`);
+  } catch {}
+}
+
+function armTurnIdle() {
+  if (!Number.isFinite(TURN_IDLE_MS) || TURN_IDLE_MS <= 0) return;
+  if (turnIdleTimer) clearTimeout(turnIdleTimer);
+  turnIdleTimer = setTimeout(() => {
+    turnIdleTimer = null;
+    writeControl({ type: "agent_idle" });
+  }, TURN_IDLE_MS);
+  // The MCP server must not be kept alive by a decoration timer.
+  if (typeof turnIdleTimer.unref === "function") turnIdleTimer.unref();
+}
+
+function clearTurnIdle() {
+  if (turnIdleTimer) {
+    clearTimeout(turnIdleTimer);
+    turnIdleTimer = null;
+  }
+}
+
 function sendToExtension(tool, args, timeoutMs = REQUEST_TIMEOUT_MS) {
   return new Promise((resolve, reject) => {
     const id = String(++requestIdCounter);
@@ -288,6 +323,9 @@ export async function callTool(toolName, args) {
     return textResult(JSON.stringify(result, null, 2));
   } catch (err) {
     return textResult(`Error: ${err.message}`);
+  } finally {
+    // Any call — success or failure — restarts the turn clock.
+    armTurnIdle();
   }
 }
 
@@ -297,6 +335,7 @@ export async function callTool(toolName, args) {
  */
 export function shutdown() {
   shuttingDown = true;
+  clearTurnIdle();
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;

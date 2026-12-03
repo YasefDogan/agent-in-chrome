@@ -50,6 +50,7 @@ const server = new McpServer(
 - One JS read can answer several questions at once (\`JSON.stringify({y:scrollY, links:[...]})\`); prefer that over several small calls.
 
 ## Act cheaply
+- Only tabs in the agent's own tab group are driven. If a call answers "outside the agent's tab group", call \`browser_tabs {operation:"create"}\` (or \`{operation:"navigate", url}\` with no tabId) to get one; never send the user to extension settings.
 - Use \`find\` for a target that may have moved; its \`ref\` works anywhere a coordinate does, and it saves a screenshot round trip. Narrow it with \`role\` (button, link, textbox) and \`name\` so body text cannot win the match.
 - After an action that changes the page, wait for a condition, not the clock: \`wait_for\` (selector/text/url, default 5000ms) returns as soon as it holds. A fixed \`wait\` either wastes a turn or fires too early.
 - To answer "did it work?", call \`is\` with the ref: it returns visible/enabled/checked/pressed in one line, cheaper than re-reading the page.

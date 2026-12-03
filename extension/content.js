@@ -979,8 +979,10 @@
     return workingState;
   }
 
-  // active=true shows it; active=false leaves a short tail so a 120 ms call is
-  // still perceivable. Every call resets the timer, so a burst stays lit.
+  // active=true shows it and keeps it up: the gap between two tool calls is the
+  // model thinking, which is still "working". Only an explicit active=false
+  // (the host's end-of-turn signal) takes it down; the long timer is a safety
+  // net for a host that died while the frame was lit.
   function updateWorkingIndicator(active) {
     const st = ensureWorkingIndicator();
     if (active) {
@@ -995,7 +997,7 @@
     st.hideTimer = setTimeout(() => {
       st.frame.classList.remove("on");
       st.pill.classList.remove("on");
-    }, active ? 4000 : 600);
+    }, active ? 600000 : 350);
   }
 
   // --- Visual cursor overlay (Claude-style pointer + click ripple) ---

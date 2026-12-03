@@ -147,6 +147,9 @@ function connectNativeHost() {
           recorder.pendingSaves.delete(String(msg.recording_id));
           resolve(msg.ok ? msg.path : null);
         }
+      } else if (msg.type === "agent_idle") {
+        // The host saw no tool call for the idle window: the turn is over.
+        markAgentIdle();
       } else if (msg.type === "screenshot_saved") {
         // Reply from the native host after writing a screenshot to disk
         // (save_to_disk on the computer tool's screenshot action).
@@ -275,22 +278,44 @@ function groupActivityStart() {
 }function groupActivityEnd() {
   groupBusy = Math.max(0, groupBusy - 1);
   if (groupBusy > 0) return;
+  // Deliberately no ✅ here: a gap of a few seconds between two calls is the
+  // model thinking, not the turn ending, and flipping the icon for it reads as
+  // a glitch. The host's agent_idle message ends the turn; this timer only
+  // covers a host that never sends it.
   if (groupIdleTimer) clearTimeout(groupIdleTimer);
-  // Hold the spinner briefly: back-to-back calls (a click then a read) are one
-  // burst, and flickering the icon between them is noise.
   groupIdleTimer = setTimeout(() => {
     groupIdleTimer = null;
-    if (groupBusy === 0) setGroupTitle(`${GROUP_TITLE} ✅`);
-  }, 1200);
+    markAgentIdle();
+  }, TURN_SAFETY_MS);
 }
 
 // In-page counterpart of the tab-group title. Fire-and-forget: a page that
 // cannot receive content messages (chrome://, the web store) must not fail the
 // tool call, and the indicator is decoration, not state. Uses the same path as
 // every other content message so a not-yet-injected page gets the script.
+let lastToolTabId = null;
+
 function setWorkingIndicator(tabId, active) {
-  if (!Number.isInteger(tabId)) return;
-  sendContentMessage(tabId, { type: "workingIndicator", active }).catch(() => {});
+  if (active && Number.isInteger(tabId)) lastToolTabId = tabId;
+  const target = Number.isInteger(tabId) ? tabId : lastToolTabId;
+  if (!Number.isInteger(target)) return;
+  sendContentMessage(target, { type: "workingIndicator", active }).catch(() => {});
+}
+
+// A turn is over when the host says so (agent_idle): it sees the tool-call
+// stream and knows when the burst stopped, which the page cannot. The timer
+// here is only a safety net for a host that died mid-turn — showing "working"
+// forever is worse than showing it too long once.
+const TURN_SAFETY_MS = 120000;
+
+function markAgentIdle() {
+  if (groupIdleTimer) {
+    clearTimeout(groupIdleTimer);
+    groupIdleTimer = null;
+  }
+  if (groupBusy > 0) return;
+  setGroupTitle(`${GROUP_TITLE} ✅`);
+  setWorkingIndicator(lastToolTabId, false);
 }
 
 async function ensureTabGroup(createIfEmpty) {
@@ -345,16 +370,59 @@ function formatTabContext(tabs) {
   };
 }
 
+// Actionable text for a tab that exists but belongs to the operator's own
+// browsing. The old wording ("not in the MCP group") named an internal concept
+// and no remedy, so a small model invented a settings page to fix it.
+function notInGroup(tabId) {
+  if (tabId === undefined || tabId === null) {
+    return `No agent tab is open. Call browser_tabs {operation:"create"} or {operation:"navigate", url:"..."} to open one in the agent group, then retry.`;
+  }
+  return `Tab ${tabId} is outside the agent's tab group, so it is not driven. Call browser_tabs {operation:"context"} for the tabIds that are, or {operation:"create"} to open one in the group.`;
+}
+
+async function defaultGroupTabId() {
+  if (tabGroupId !== null) {
+    try {
+      const tabs = await chrome.tabs.query({ groupId: tabGroupId });
+      if (tabs.length > 0) {
+        const active = tabs.find((t) => t.active);
+        return (active || tabs[0]).id;
+      }
+    } catch {}
+  }
+  // No group yet: recover one if the operator already has it open.
+  try {
+    const groups = await chrome.tabGroups.query({});
+    const ours = groups.find((g) => {
+      const title = (g.title || "").trim();
+      return title.startsWith(GROUP_TITLE) || title.startsWith("MCP");
+    });
+    if (ours) {
+      tabGroupId = ours.id;
+      const tabs = await chrome.tabs.query({ groupId: ours.id });
+      if (tabs.length > 0) {
+        tabGroupTabs = new Set(tabs.map((t) => t.id));
+        return tabs[0].id;
+      }
+    }
+  } catch {}
+  return null;
+}
+
 async function isInGroup(tabId) {
   // Always check live state — in-memory tabGroupTabs can be stale after service worker restart
   try {
     const tab = await chrome.tabs.get(tabId);
     if (tab.groupId !== -1) {
-      // Recover tabGroupId if we lost it (service worker restart)
+      // Recover tabGroupId if we lost it (service worker restart). The title
+      // carries a status suffix ("Agent ⏳" / "Agent ✅"), so it is matched by
+      // prefix — an exact "MCP" comparison here meant every tab looked foreign
+      // after a worker restart, which is exactly when the agent reconnects.
       if (tabGroupId === null) {
         try {
           const group = await chrome.tabGroups.get(tab.groupId);
-          if (group.title === "MCP") {
+          const title = (group.title || "").trim();
+          if (title.startsWith(GROUP_TITLE) || title.startsWith("MCP")) {
             tabGroupId = group.id;
             const groupTabs = await chrome.tabs.query({ groupId: tabGroupId });
             tabGroupTabs = new Set(groupTabs.map((t) => t.id));
@@ -1511,8 +1579,15 @@ const toolHandlers = {
   },
 
   async navigate(args) {
-    const { url, tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    const { url } = args;
+    let { tabId } = args;
+    // "Open this page" with no tabId is the most natural first call a model
+    // makes. Create the group tab instead of answering with a group error.
+    if (tabId === undefined || tabId === null) {
+      await ensureTabGroup(true);
+      tabId = await defaultGroupTabId();
+    }
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
 
     if (url === "back") {
       await chrome.tabs.goBack(tabId);
@@ -1563,7 +1638,7 @@ const toolHandlers = {
   async auto_advance(args) {
     const { tabId, action } = args;
     if (!(await isInGroup(tabId))) {
-      return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+      return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
     }
     if (action === "start") {
       await ensureAttached(tabId);
@@ -1585,7 +1660,7 @@ const toolHandlers = {
 
   async computer(args) {
     const { action, tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
 
     let coordinate = args.coordinate;
     const screenshotScale = screenshotScaleByTab.get(tabId) || 1;
@@ -2012,7 +2087,7 @@ const toolHandlers = {
 
   async read_page(args) {
     const { tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
 
     const resp = await sendContentMessage(tabId, {
       type: "generateAccessibilityTree",
@@ -2038,7 +2113,7 @@ const toolHandlers = {
 
   async get_page_text(args) {
     const { tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
 
     const resp = await sendContentMessage(tabId, { type: "getPageText" });
     if (!resp?.result) return { content: [{ type: "text", text: "Error: Could not extract page text" }] };
@@ -2060,7 +2135,7 @@ const toolHandlers = {
 
   async find(args) {
     const { query, tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
 
     const resp = await sendContentMessage(tabId, { type: "findElements", query, role: args.role, name: args.name });
     const results = resp?.result || [];
@@ -2103,7 +2178,7 @@ const toolHandlers = {
   // wastes a turn or fires too early, and the model has no way to tell which.
   async wait_for(args) {
     const { tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
     const target = String(args.query || "").trim();
     if (!target) return { content: [{ type: "text", text: "Error: query is required for wait_for (CSS selector or page text)." }] };
     const timeout = Math.min(Math.max(Number(args.timeout) || 5000, 100), 15000);
@@ -2176,7 +2251,7 @@ const toolHandlers = {
   // "did the click register?".
   async is_state(args) {
     const { tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
 
     let ref = args.ref !== undefined && args.ref !== null ? String(args.ref) : "";
     if (!ref) {
@@ -2204,7 +2279,7 @@ const toolHandlers = {
 
   async form_input(args) {
     const { ref, value, tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
 
     const resp = await sendContentMessage(tabId, { type: "setFormValue", ref, value });
     const result = resp?.result;
@@ -2216,7 +2291,7 @@ const toolHandlers = {
   async javascript_tool(args) {
     const { text, tabId } = args;
     const tIn = Date.now();
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
 
     await ensureAttached(tabId);
     try {
@@ -2296,7 +2371,7 @@ const toolHandlers = {
 
   async read_console_messages(args) {
     const { tabId, pattern, limit = 100, onlyErrors, clear } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
 
     // Ensure console domain is enabled
     await ensureAttached(tabId);
@@ -2338,7 +2413,7 @@ const toolHandlers = {
 
   async read_network_requests(args) {
     const { tabId, urlPattern, limit = 100, clear } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
 
     // Ensure network domain is enabled
     await ensureAttached(tabId);
@@ -2370,7 +2445,7 @@ const toolHandlers = {
 
   async resize_window(args) {
     const { width, height, tabId } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
 
     await ensureAttached(tabId);
     const tab = await chrome.tabs.get(tabId);
@@ -2538,7 +2613,7 @@ const toolHandlers = {
 
   async upload_image(args) {
     const { imageId, tabId, ref, filename = "image.png" } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
     if (!ref) {
       return { content: [{ type: "text", text: "upload_image requires 'ref' (element reference from read_page/find) identifying the target <input type=file>." }] };
     }
@@ -2635,7 +2710,7 @@ const toolHandlers = {
 
   async file_upload(args) {
     const { tabId, paths, ref } = args;
-    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
     if (!Array.isArray(paths) || paths.length === 0 || !paths.every((p) => typeof p === "string" && p)) {
       return { content: [{ type: "text", text: "file_upload requires 'paths' — a non-empty array of absolute file paths that already exist on this machine." }] };
     }
@@ -2890,7 +2965,7 @@ const toolHandlers = {
   async set_tab_focus(args) {
     const { tabId, focus_window = false } = args;
     if (!(await isInGroup(tabId))) {
-      return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+      return { content: [{ type: "text", text: `${notInGroup(tabId)}` }] };
     }
     try {
       await chrome.tabs.update(tabId, { active: true });
@@ -2935,6 +3010,15 @@ async function handleToolRequest(id, tool, args) {
   if (!handler) {
     sendError(id, `Unknown tool: ${tool}`);
     return;
+  }
+
+  // A missing tabId is a wording problem, not a reason to fail: every tool
+  // otherwise answers "Tab undefined is not in the MCP group", which reads as a
+  // permissions problem and sends the caller looking for a setting that does
+  // not exist. Default to the agent's own tab.
+  if (args && args.tabId === undefined) {
+    const fallback = await defaultGroupTabId();
+    if (fallback !== null) args.tabId = fallback;
   }
 
   const t0 = Date.now();
