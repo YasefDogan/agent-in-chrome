@@ -392,6 +392,7 @@ The other tools (open / switch / close tabs, navigate, click, type, scroll, scre
 - Return only the fields you need (\`a.href\`, \`.innerText.slice(0,120)\`); never dump \`innerHTML\` or the whole DOM, and never take a second screenshot just to confirm a click — confirm with a JS read.
 - Ask several things in one read (\`JSON.stringify({y: scrollY, links: [...], title: document.title})\`) instead of several small calls.
 - Prefer \`find\` over screenshot-plus-coordinate when the target may have moved; the \`ref\` it returns is usable anywhere a coordinate is.
+- \`wait_for\` returns as soon as the condition holds (selector/text/url) — use it instead of a guessed \`wait\` delay. \`is\` answers "did it work?" in one line (visible/enabled/checked/pressed).
 `;
 
 export function buildExecuteCodeDescription({ apiBlock, namespace, extraNotes }) {

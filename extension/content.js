@@ -324,8 +324,14 @@
   }
 
   // --- Element finding ---
-  function findElements(query) {
+  // `opts.role` / `opts.name` are the semantic-locator form: a role narrows the
+  // candidate set to controls of that kind, and the name matches the accessible
+  // name only. Free-text search still picks up body copy, which is how "Beğen
+  // like" used to select a paragraph instead of the like button.
+  function findElements(query, opts = {}) {
     const q = String(query || "").toLowerCase().trim();
+    const roleFilter = String(opts.role || "").toLowerCase().trim();
+    const nameFilter = String(opts.name || "").toLowerCase().trim();
     // A small model often sends several words ("beğen like"). Exact substring
     // matching then fails on a page that does have the control, costing a whole
     // turn; fall back to any-word matching before giving up.
@@ -351,16 +357,18 @@
       const type = typeof el.type === "string" ? el.type : "";
 
       const searchable = `${role} ${name} ${text} ${placeholder} ${ariaLabel} ${title} ${type} ${tag}`.toLowerCase();
+      const nameHaystack = `${name} ${ariaLabel} ${title} ${placeholder} ${tag}`.toLowerCase();
 
-      if (matches(searchable)) {
-        results.push({
-          index: entry.index,
-          ref: entry.ref,
-          role: role || tag,
-          name: name || text.substring(0, 80),
-          coordinates: [Math.round(entry.x), Math.round(entry.y)],
-        });
-      }
+      if (roleFilter && (role || tag).toLowerCase() !== roleFilter) continue;
+      const ok = roleFilter || nameFilter ? matches(nameHaystack) : matches(searchable);
+      if (!ok) continue;
+      results.push({
+        index: entry.index,
+        ref: entry.ref,
+        role: role || tag,
+        name: name || text.substring(0, 80),
+        coordinates: [Math.round(entry.x), Math.round(entry.y)],
+      });
     }
     return results;
   }
@@ -584,6 +592,11 @@
       reachable: x >= 0 && y >= 0 && x < window.innerWidth && y < window.innerHeight,
       covering,
       scrolledFrom,
+      // Reported so a click can refuse instead of dispatching into a dead
+      // control: "Clicked at (x, y)" for a disabled button is a lie the caller
+      // then repeats.
+      disabled: !!el.disabled || el.getAttribute("aria-disabled") === "true",
+      visible: isVisible(el) && rect.width > 0 && rect.height > 0,
     };
   }
 
@@ -757,7 +770,7 @@
     }
 
     if (msg.type === "findElements") {
-      const result = findElements(msg.query);
+      const result = findElements(msg.query, { role: msg.role, name: msg.name });
       sendResponse({ result });
       return true;
     }
@@ -818,7 +831,12 @@
             ok: true,
             role: getRole(el) || el.tagName.toLowerCase(),
             name: (getAccessibleName(el) || "").replace(/\s+/g, " ").trim().slice(0, 48),
-            state: describeState(el)
+            state: describeState(el),
+            visible: isVisible(el),
+            enabled: !el.disabled && el.getAttribute("aria-disabled") !== "true",
+            checked:
+              typeof el.checked === "boolean" ? el.checked : null,
+            pressed: el.getAttribute("aria-pressed")
           }
         : { ok: false };
       sendResponse({ result });

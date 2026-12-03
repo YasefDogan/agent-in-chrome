@@ -195,8 +195,8 @@ Agent in Chrome exposes five focused tools through MCP:
 | Tool | Purpose |
 | :--- | :--- |
 | `browser_tabs` | List/create/close tabs, navigate, switch browsers, resize, or focus. |
-| `browser_page` | Read concise visible controls, find controls, or extract page text. |
-| `browser_interact` | Click/type/scroll, capture screenshots, set fields, or upload files. |
+| `browser_page` | Read concise visible controls, find controls (optionally by `role`/`name`), extract page text, `wait_for` a condition, or check one control's state with `is`. |
+| `browser_interact` | Click/type/scroll, capture screenshots, set fields, or upload files. A click on a disabled, hidden or covered control returns an error and does nothing. |
 | `auto_advance` | Start/stop/status for bounded, in-page next-video progression; stops on dialogs or confirmations. |
 | `browser_manage` | Advanced diagnostics, settings, shortcuts, page JavaScript, and recording utilities. |
 
@@ -215,6 +215,7 @@ The server advertises five tools instead of thirty, and its MCP `instructions` t
 | screenshot | ~1k+ vision tokens | pixels matter (canvas, layout, "what do you see") |
 
 Back-to-back calls carry no artificial delay (`AGENT_CALL_JITTER_MS` re-enables it), and after a click a single text read confirms the result instead of a second screenshot.
+`wait_for` polls inside the page (150 ms, default 5 s, max 15 s) and returns the moment the selector/text/URL matches; `is` returns `visible/enabled/checked/pressed` for one ref in a single line.
 The tab group title shows `Agent ⏳` while a tool runs and `Agent ✅` when the burst finishes.
 
 ---

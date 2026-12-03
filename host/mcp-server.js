@@ -50,7 +50,10 @@ const server = new McpServer(
 - One JS read can answer several questions at once (\`JSON.stringify({y:scrollY, links:[...]})\`); prefer that over several small calls.
 
 ## Act cheaply
-- Use \`find\` for a target that may have moved; its \`ref\` works anywhere a coordinate does, and it saves a screenshot round trip.
+- Use \`find\` for a target that may have moved; its \`ref\` works anywhere a coordinate does, and it saves a screenshot round trip. Narrow it with \`role\` (button, link, textbox) and \`name\` so body text cannot win the match.
+- After an action that changes the page, wait for a condition, not the clock: \`wait_for\` (selector/text/url, default 5000ms) returns as soon as it holds. A fixed \`wait\` either wastes a turn or fires too early.
+- To answer "did it work?", call \`is\` with the ref: it returns visible/enabled/checked/pressed in one line, cheaper than re-reading the page.
+- A click on a disabled, hidden or covered element returns an Error and does nothing. That is information, not a failure: dismiss the overlay or pick another ref instead of clicking the same thing again.
 - Batch a deterministic sequence into one call where the client supports it; verify the end state with a single text read.
 - Prefer the compact outputs on offer; escalate to a screenshot only after a text read missed something.`
   }

@@ -32,4 +32,20 @@ assert.deepEqual(
   { name: "computer", args: { action: "screenshot", tabId: 7 } }
 );
 
+// wait_for / is stay inside the five-tool surface, and an index is a ref there too.
+assert.deepEqual(
+  resolveToolCall("browser_page", { operation: "wait_for", tabId: 7, query: "#done", timeout: 3000 }),
+  { name: "wait_for", args: { tabId: 7, query: "#done", timeout: 3000 } }
+);
+assert.deepEqual(
+  resolveToolCall("browser_page", { operation: "is", tabId: 7, index: 12 }),
+  { name: "is_state", args: { tabId: 7, ref: "12" } }
+);
+
+const browserPage = toolsAsJsonSchemaList().find((tool) => tool.name === "browser_page");
+assert.deepEqual(
+  browserPage.inputSchema.properties.operation.enum,
+  ["read", "find", "text", "wait_for", "is"]
+);
+
 console.log("MCP tool definitions passed.");

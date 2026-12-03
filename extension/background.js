@@ -1593,6 +1593,7 @@ const toolHandlers = {
     // screen has coordinates no dispatch can reach, and the click would land on
     // the document root instead of the thing that was named.
     let refCovering = null;
+    let refInfo = null;
     if (args.ref && !coordinate) {
       const res = await resolveRefToCoordinates(tabId, args.ref);
       if (!res) return { content: [{ type: "text", text: `Could not resolve ref "${args.ref}" to coordinates. The page may have changed — re-run read_page or find for a fresh ref.` }] };
@@ -1601,6 +1602,7 @@ const toolHandlers = {
       }
       coordinate = [res.x, res.y];
       refCovering = res.covering;
+      refInfo = res;
       if (res.scrolledFrom) {
         // The coordinates just changed underneath the caller. Recording it is
         // what stops a reader of the log concluding no scroll took place.
@@ -1613,6 +1615,24 @@ const toolHandlers = {
     }
 
     const modifiers = parseModifierString(args.modifiers);
+
+    // Refuse instead of dispatching into a dead target. A click on a disabled,
+    // hidden or covered control "succeeds" at the protocol level, so the old
+    // reply said "Clicked at (x, y)" while nothing happened — which reads as
+    // success to a small model, and it repeats the same call until the turn
+    // budget runs out.
+    const CLICK_ACTIONS = ["left_click", "right_click", "double_click", "triple_click", "hover"];
+    if (args.ref && refInfo && CLICK_ACTIONS.includes(action)) {
+      if (refInfo.disabled) {
+        return { content: [{ type: "text", text: `Error: <${args.ref}> is disabled — a click cannot do anything. Choose an enabled control.` }] };
+      }
+      if (refInfo.visible === false) {
+        return { content: [{ type: "text", text: `Error: <${args.ref}> is not visible (hidden or zero size). Re-run read_page for the current controls.` }] };
+      }
+      if (refCovering) {
+        return { content: [{ type: "text", text: `Error: <${args.ref}> is covered at (${coordinate[0]}, ${coordinate[1]}) by ${refCovering}, which would receive the click. Dismiss the overlay (Escape / close button) or pick a different ref.` }] };
+      }
+    }
 
     // Probe BEFORE dispatching: the action itself can change what is under the
     // point, so an after-the-fact test would describe the consequence rather
@@ -2035,7 +2055,7 @@ const toolHandlers = {
     const { query, tabId } = args;
     if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
 
-    const resp = await sendContentMessage(tabId, { type: "findElements", query });
+    const resp = await sendContentMessage(tabId, { type: "findElements", query, role: args.role, name: args.name });
     const results = resp?.result || [];
 
     if (results.length === 0) {
@@ -2069,6 +2089,110 @@ const toolHandlers = {
     }
     if (truncated && bytes + 3 <= 700) lines.push("…");
     return { content: [{ type: "text", text: lines.join("") }] };
+  },
+
+  // Poll a condition inside the page until it holds or the budget runs out.
+  // One round trip, no fixed sleeps: "wait 3 seconds" is guesswork that either
+  // wastes a turn or fires too early, and the model has no way to tell which.
+  async wait_for(args) {
+    const { tabId } = args;
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+    const target = String(args.query || "").trim();
+    if (!target) return { content: [{ type: "text", text: "Error: query is required for wait_for (CSS selector or page text)." }] };
+    const timeout = Math.min(Math.max(Number(args.timeout) || 5000, 100), 15000);
+    const want = ["visible", "hidden", "text", "url"].includes(args.state) ? args.state : "visible";
+
+    await ensureAttached(tabId);
+    const script = `(async () => {
+      const want = ${JSON.stringify(want)};
+      const target = ${JSON.stringify(target)};
+      const deadline = Date.now() + ${timeout};
+      const media = (el) => {
+        const r = el.getBoundingClientRect();
+        if (r.width <= 0 || r.height <= 0) return false;
+        const s = getComputedStyle(el);
+        return s.visibility !== "hidden" && s.display !== "none" && s.opacity !== "0";
+      };
+      const probe = () => {
+        if (want === "url") return location.href.toLowerCase().includes(target.toLowerCase());
+        let el = null;
+        try { el = document.querySelector(target); } catch {}
+        if (want === "hidden") return !el || !media(el);
+        if (want === "text") {
+          const body = document.body ? document.body.innerText : "";
+          return body.toLowerCase().includes(target.toLowerCase());
+        }
+        if (el) return media(el);
+        const body = document.body ? document.body.innerText : "";
+        return body.toLowerCase().includes(target.toLowerCase());
+      };
+      const started = Date.now();
+      while (Date.now() < deadline) {
+        if (probe()) return JSON.stringify({ ok: true, ms: Date.now() - started });
+        await new Promise((r) => setTimeout(r, 150));
+      }
+      return JSON.stringify({ ok: false, ms: Date.now() - started });
+    })()`;
+
+    let parsed = null;
+    try {
+      const res = await cdp(tabId, "Runtime.evaluate", {
+        expression: script,
+        awaitPromise: true,
+        returnByValue: true
+      });
+      parsed = res?.result?.value ? JSON.parse(res.result.value) : null;
+    } catch (e) {
+      return { content: [{ type: "text", text: `Error: wait_for failed — ${e.message}` }] };
+    }
+
+    if (parsed?.ok) {
+      return { content: [{ type: "text", text: `${want} ✓ after ${(parsed.ms / 1000).toFixed(1)}s: "${target.slice(0, 60)}"` }] };
+    }
+
+    // A timeout is the moment the caller needs to see what IS there, otherwise
+    // the next call is a read_page anyway.
+    let listing = "";
+    try {
+      const page = await sendContentMessage(tabId, { type: "generateAccessibilityTree", options: {} });
+      listing = page?.result || "";
+    } catch {}
+    return {
+      content: [{
+        type: "text",
+        text: `Error: "${target.slice(0, 60)}" did not become ${want} within ${timeout}ms.` + (listing ? `\n\nVisible controls:\n${listing}` : "")
+      }]
+    };
+  },
+
+  // One-call state check. Cheaper than read_page when the only question is
+  // "did the click register?".
+  async is_state(args) {
+    const { tabId } = args;
+    if (!(await isInGroup(tabId))) return { content: [{ type: "text", text: `Tab ${tabId} is not in the MCP group.` }] };
+
+    let ref = args.ref !== undefined && args.ref !== null ? String(args.ref) : "";
+    if (!ref) {
+      const query = String(args.query || "").trim();
+      if (!query) return { content: [{ type: "text", text: "Error: ref or query is required for is." }] };
+      const found = await sendContentMessage(tabId, { type: "findElements", query, role: args.role, name: args.name });
+      const first = (found?.result || [])[0];
+      if (!first) return { content: [{ type: "text", text: `Error: nothing matches "${query.slice(0, 60)}". Re-run read_page.` }] };
+      ref = String(first.ref);
+    }
+
+    const resp = await sendContentMessage(tabId, { type: "describeRef", ref });
+    const r = resp?.result;
+    if (!r || !r.ok) {
+      return { content: [{ type: "text", text: `Error: ref ${ref} is stale — the page changed. Re-run read_page for fresh numbers.` }] };
+    }
+    const flags = [
+      `visible=${r.visible}`,
+      `enabled=${r.enabled}`,
+      r.checked === null ? null : `checked=${r.checked}`,
+      r.pressed === null ? null : `pressed=${r.pressed}`
+    ].filter(Boolean).join(" ");
+    return { content: [{ type: "text", text: `[${ref}] ${r.role}${r.name ? ` "${r.name}"` : ""} ${flags}` }] };
   },
 
   async form_input(args) {

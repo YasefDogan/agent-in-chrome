@@ -648,11 +648,17 @@ export const TOOLS = [
   },
   {
     name: "browser_page",
-    description: "Read a concise list of visible, interactive page elements, search for a visible control, or extract article text. Element numbers from read/find can be used by browser_interact.",
+    description: "Read the visible interactive controls of a page, search for one, extract article text, wait for a condition, or check one element's state. Element numbers from read/find can be used by browser_interact. Prefer wait_for over a fixed sleep, and is over re-reading the page.",
     paramShape: {
-      operation: z.enum(["read", "find", "text"]),
+      operation: z.enum(["read", "find", "text", "wait_for", "is"]),
       tabId: z.number(),
-      query: optional(z.string(), "Text or purpose to find."),
+      query: optional(z.string(), "Text/purpose to find; for wait_for: CSS selector or page text; for is: control to look up when ref is unknown."),
+      ref: optional(z.string(), "For is: element ref from read/find."),
+      index: optional(z.number().int().positive(), "For is: element number from read/find (same as a ref)."),
+      role: optional(z.string(), "Semantic filter: exact role such as button, link, textbox, checkbox."),
+      name: optional(z.string(), "Semantic filter: match the accessible name instead of any body text."),
+      state: optional(z.enum(["visible", "hidden", "text", "url"]), "wait_for condition (default visible)."),
+      timeout: optional(z.number(), "wait_for budget in ms (default 5000, max 15000)."),
       filter: optional(z.enum(["interactive", "all"]), "Accepted for compatibility; output is always visible interactive controls."),
       depth: optional(z.number(), "Accepted for compatibility; compact output is flat."),
       ref_id: optional(z.string(), "Optional region ref."),
@@ -741,7 +747,13 @@ const GROUP_OPERATIONS = {
     resize: "resize_window",
     focus: "set_tab_focus"
   },
-  browser_page: { read: "read_page", find: "find", text: "get_page_text" },
+  browser_page: {
+    read: "read_page",
+    find: "find",
+    text: "get_page_text",
+    wait_for: "wait_for",
+    is: "is_state"
+  },
   browser_interact: {
     computer: "computer",
     form_input: "form_input",
@@ -771,7 +783,7 @@ export function resolveToolCall(name, args = {}) {
   const toolName = operations[args.operation];
   if (!toolName) throw new Error(`Unknown operation for ${name}`);
   const { operation, ...toolArgs } = args;
-  if (name === "browser_interact" && Number.isInteger(toolArgs.index)) {
+  if ((name === "browser_interact" || name === "browser_page") && Number.isInteger(toolArgs.index)) {
     toolArgs.ref = String(toolArgs.index);
     delete toolArgs.index;
   }
