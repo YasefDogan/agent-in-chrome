@@ -882,49 +882,85 @@
         position: fixed;
         inset: 0;
         pointer-events: none;
-        border-radius: 12px;
-        box-shadow:
-          inset 0 0 0 2px rgba(59, 130, 246, 0.75),
-          inset 0 0 28px rgba(59, 130, 246, 0.30);
+        border: 2px solid rgba(147, 197, 253, 0.9);
+        overflow: hidden;
         opacity: 0;
-        transition: opacity 260ms ease;
-        animation: agyFramePulse 2s ease-in-out infinite;
+        transition: opacity 280ms ease;
+        animation: agyFramePulse 2.6s ease-in-out infinite;
+      }
+      .agy-frame::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          radial-gradient(180px 180px at 0% 0%, rgba(96, 165, 250, 0.75), transparent 70%),
+          radial-gradient(180px 180px at 100% 0%, rgba(96, 165, 250, 0.75), transparent 70%),
+          radial-gradient(180px 180px at 0% 100%, rgba(96, 165, 250, 0.75), transparent 70%),
+          radial-gradient(180px 180px at 100% 100%, rgba(96, 165, 250, 0.75), transparent 70%);
+        animation: agyCorners 2.6s ease-in-out infinite;
       }
       .agy-frame.on { opacity: 1; }
+      .agy-frame.burst { animation: agyBurst 700ms ease-out; }
       @keyframes agyFramePulse {
-        0%, 100% { box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.55), inset 0 0 22px rgba(59, 130, 246, 0.20); }
-        50%      { box-shadow: inset 0 0 0 2px rgba(59, 130, 246, 0.95), inset 0 0 36px rgba(59, 130, 246, 0.38); }
+        0%, 100% { box-shadow: inset 0 0 0 1px rgba(219, 234, 254, 0.35), inset 0 0 55px rgba(37, 99, 235, 0.50), inset 0 0 110px rgba(37, 99, 235, 0.22); }
+        50%      { box-shadow: inset 0 0 0 1px rgba(219, 234, 254, 0.60), inset 0 0 85px rgba(59, 130, 246, 0.75), inset 0 0 170px rgba(37, 99, 235, 0.35); }
+      }
+      @keyframes agyCorners {
+        0%, 100% { opacity: 0.55; }
+        50%      { opacity: 1; }
+      }
+      @keyframes agyBurst {
+        0%   { box-shadow: inset 0 0 0 2px rgba(191, 219, 254, 0.95), inset 0 0 130px rgba(96, 165, 250, 0.85); }
+        100% { box-shadow: inset 0 0 0 1px rgba(219, 234, 254, 0.35), inset 0 0 55px rgba(37, 99, 235, 0.50); }
       }
       .agy-pill {
         position: fixed;
         left: 50%;
-        bottom: 18px;
-        transform: translate(-50%, 8px);
+        top: 26px;
+        transform: translate(-50%, -10px) scale(0.94);
         display: flex;
         align-items: center;
-        gap: 8px;
-        padding: 8px 14px;
+        gap: 10px;
+        padding: 15px 24px;
         border-radius: 9999px;
-        background: rgba(15, 23, 42, 0.92);
-        border: 1px solid rgba(59, 130, 246, 0.55);
-        color: #e2e8f0;
-        font: 500 13px/1.2 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-        box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+        background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 45%, #6366f1 100%);
+        color: #fff;
+        font: 600 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+        letter-spacing: 0.2px;
+        box-shadow: 0 10px 26px rgba(37, 99, 235, 0.45);
+        overflow: hidden;
         opacity: 0;
-        transition: opacity 200ms ease, transform 200ms ease;
+        transition: opacity 280ms ease, transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
         white-space: nowrap;
       }
-      .agy-pill.on { opacity: 1; transform: translate(-50%, 0); }
+      .agy-pill::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background: linear-gradient(110deg, transparent 20%, rgba(255, 255, 255, 0.42) 45%, transparent 70%);
+        transform: translateX(-120%);
+        animation: agySheen 2.8s ease-in-out 1s infinite;
+      }
+      .agy-pill.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
       .agy-dot {
-        width: 8px;
-        height: 8px;
+        width: 11px;
+        height: 11px;
         border-radius: 9999px;
-        background: #3b82f6;
-        animation: agyDotPulse 1.4s ease-in-out infinite;
+        background: #7cf5c7;
+        box-shadow: 0 0 10px 2px rgba(124, 245, 199, 0.9);
+        animation: agyDotPulse 1.7s ease-out infinite;
+      }
+      @keyframes agySheen {
+        0%        { transform: translateX(-120%); }
+        55%, 100% { transform: translateX(120%); }
       }
       @keyframes agyDotPulse {
-        0%, 100% { opacity: 1; transform: scale(1); }
-        50%      { opacity: 0.35; transform: scale(0.8); }
+        0%   { box-shadow: 0 0 0 0 rgba(124, 245, 199, 0.65); }
+        70%  { box-shadow: 0 0 0 11px rgba(124, 245, 199, 0); }
+        100% { box-shadow: 0 0 0 0 rgba(124, 245, 199, 0); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .agy-frame, .agy-frame::before, .agy-pill::after, .agy-dot { animation: none; }
       }
     `;
 
@@ -950,6 +986,10 @@
     if (active) {
       st.frame.classList.add("on");
       st.pill.classList.add("on");
+      st.frame.classList.remove("burst");
+      void st.frame.offsetWidth;
+      st.frame.classList.add("burst");
+      setTimeout(() => st.frame.classList.remove("burst"), 720);
     }
     if (st.hideTimer) clearTimeout(st.hideTimer);
     st.hideTimer = setTimeout(() => {
