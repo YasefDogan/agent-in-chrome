@@ -1,7 +1,7 @@
 #!/bin/bash
 set -e
 
-# Install script for Open Claude in Chrome extension.
+# Install script for Agent in Chrome.
 # Registers the native messaging host for Chrome, Edge, and Brave on
 # macOS, Linux, and Windows (run under Git Bash / MSYS2 / Cygwin).
 #
@@ -30,7 +30,8 @@ fi
 EXTENSION_IDS=("$@")
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 HOST_DIR="$SCRIPT_DIR/host"
-HOST_NAME="com.antigravity.agy_in_chrome"
+HOST_NAME="com.agentin.chrome"
+LEGACY_HOST_NAME="com.antigravity.agy_in_chrome"
 
 # Platform detection. Windows is reached when the script runs under Git Bash,
 # MSYS2, or Cygwin (uname reports MINGW*/MSYS*/CYGWIN*).
@@ -116,6 +117,7 @@ install_host() {
 
   mkdir -p "$host_dir"
   generate_manifest "$(json_escape "$NATIVE_HOST_PATH")" > "$host_dir/$HOST_NAME.json"
+  rm -f "$host_dir/$LEGACY_HOST_NAME.json"
   echo "  Installed for $browser_name: $host_dir/$HOST_NAME.json"
 }
 
@@ -155,6 +157,9 @@ install_windows() {
   win_reg_add "Google Chrome" 'HKCU\Software\Google\Chrome\NativeMessagingHosts'
   win_reg_add "Microsoft Edge" 'HKCU\Software\Microsoft\Edge\NativeMessagingHosts'
   win_reg_add "Brave" 'HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts'
+  win_reg_remove "Google Chrome" 'HKCU\Software\Google\Chrome\NativeMessagingHosts'
+  win_reg_remove "Microsoft Edge" 'HKCU\Software\Microsoft\Edge\NativeMessagingHosts'
+  win_reg_remove "Brave" 'HKCU\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts'
 }
 
 # Point one browser's registry hive at the manifest. The // on reg's switches
@@ -167,6 +172,13 @@ win_reg_add() {
     echo "  Registered for $browser"
   else
     echo "  Could not register for $browser"
+  fi
+}
+
+win_reg_remove() {
+  local browser="$1" hive="$2"
+  if reg.exe delete "$hive\\$LEGACY_HOST_NAME" //f >/dev/null 2>&1; then
+    echo "  Removed old registration for $browser"
   fi
 }
 
@@ -244,7 +256,7 @@ echo ""
 echo "  1. Restart your browser (close all windows and reopen)"
 echo "  2. Add the MCP server to Claude Code:"
 echo ""
-echo "     claude mcp add open-claude-in-chrome -- node \"$MCP_SERVER_DISPLAY\""
+echo "     claude mcp add agent-in-chrome -- node \"$MCP_SERVER_DISPLAY\""
 echo ""
 echo "  3. Start a new Claude Code session and test:"
 echo ""

@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Agent in Chrome",
-  "version": "1.0.0",
-  "description": "Browser automation bridge for Agent (Antigravity). Direct Chrome integration.",
+  "version": "1.0.1",
+  "description": "A visible, user-controlled browser assistant for Chrome and Chromium.",
   "minimum_chrome_version": "116",
   "permissions": [
     "tabs",

@@ -36,7 +36,7 @@ function recordExit(reason) {
     const file = path.join(
       os.homedir(),
       ".config",
-      "agy-in-chrome",
+      "agent-in-chrome",
       "server-exits.log"
     );
     fs.mkdirSync(path.dirname(file), { recursive: true });

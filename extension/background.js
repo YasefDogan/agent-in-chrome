@@ -9,7 +9,7 @@ self.addEventListener("unhandledrejection", (event) => {
   event.preventDefault();
 });
 
-const NATIVE_HOST_NAME = "com.antigravity.agy_in_chrome";
+const NATIVE_HOST_NAME = "com.agentin.chrome";
 
 // --- State ---
 let nativePort = null;
@@ -335,6 +335,20 @@ async function ensureTabGroup(createIfEmpty) {
     }
   }
 
+  // The service worker may receive the first MCP call before its startup
+  // recovery finishes. Re-scan here so switching model/client never exposes a
+  // transient empty context when the Agent group is already open.
+  await recoverTabGroupState();
+  if (tabGroupId !== null) {
+    try {
+      const tabs = await chrome.tabs.query({ groupId: tabGroupId });
+      tabGroupTabs = new Set(tabs.map((t) => t.id));
+      if (tabs.length > 0) return;
+    } catch {}
+    tabGroupId = null;
+    tabGroupTabs.clear();
+  }
+
   if (!createIfEmpty) return;
 
   // Create a new window with a tab, group it. focused:false — the window is
@@ -395,7 +409,7 @@ async function defaultGroupTabId() {
     const groups = await chrome.tabGroups.query({});
     const ours = groups.find((g) => {
       const title = (g.title || "").trim();
-      return title.startsWith(GROUP_TITLE) || title.startsWith("MCP");
+      return title.startsWith(GROUP_TITLE);
     });
     if (ours) {
       tabGroupId = ours.id;
@@ -422,7 +436,7 @@ async function isInGroup(tabId) {
         try {
           const group = await chrome.tabGroups.get(tab.groupId);
           const title = (group.title || "").trim();
-          if (title.startsWith(GROUP_TITLE) || title.startsWith("MCP")) {
+          if (title.startsWith(GROUP_TITLE)) {
             tabGroupId = group.id;
             const groupTabs = await chrome.tabs.query({ groupId: tabGroupId });
             tabGroupTabs = new Set(groupTabs.map((t) => t.id));
@@ -3529,7 +3543,7 @@ async function saveAudioToDisk(bundle) {
 // Disk write goes through the NATIVE HOST (a Node process with fs), not
 // chrome.downloads — the browser download path pops an OS "save as" dialog on
 // some setups even with saveAs:false, and this writes to a stable location
-// (~/.config/open-claude-in-chrome/recordings/<id>/) the agent can open.
+// (~/.config/agent-in-chrome/recordings/<id>/) the agent can open.
 // trace.json is small text; the audio goes through save_audio (above) into
 // audio/. Returns the absolute directory, or null if the host isn't reachable.
 async function saveBundleToDisk(bundle) {
@@ -3739,19 +3753,22 @@ chrome.tabs.onUpdated.addListener((tabId, changeInfo) => {
 // Recover MCP tab group state after service worker restart
 async function recoverTabGroupState() {
   try {
-    // Titles carry a status suffix ("Agent ⏳" / "Agent ✅"), so match the
-    // prefix rather than the exact title.
+    // Titles carry a status suffix ("Agent ⏳" / "Agent ✅"); ignore the old
+    // generic "MCP" group so a stale client cannot steal the active context.
     const groups = (await chrome.tabGroups.query({})).filter((g) =>
       (g.title || "").trim().startsWith(GROUP_TITLE)
     );
-    if (groups.length > 0) {
-      tabGroupId = groups[0].id;
-      const tabs = await chrome.tabs.query({ groupId: tabGroupId });
+    for (const group of groups) {
+      const tabs = await chrome.tabs.query({ groupId: group.id });
+      if (!tabs.length) continue;
+      tabGroupId = group.id;
       tabGroupTabs = new Set(tabs.map((t) => t.id));
+      return true;
     }
   } catch {
     // Not critical — will be set on first tabs_context_mcp call
   }
+  return false;
 }
 
 recoverTabGroupState();

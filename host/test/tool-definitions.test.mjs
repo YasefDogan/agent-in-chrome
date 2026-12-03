@@ -1,11 +1,17 @@
 import assert from "node:assert/strict";
 import { TOOLS, resolveToolCall, toolsAsJsonSchemaList } from "../tool-definitions.js";
+import { toolErrorResult } from "../tool-runtime.js";
 
 assert.deepEqual(
   TOOLS.map((tool) => tool.name),
   ["browser_tabs", "browser_page", "browser_interact", "auto_advance", "browser_manage"]
 );
 assert.equal(toolsAsJsonSchemaList().length, 5);
+assert.deepEqual(toolErrorResult(new Error("invalid operation")), {
+  content: [{ type: "text", text: "Error: invalid operation" }],
+  isError: true
+});
+assert.equal(toolErrorResult("offline").isError, true);
 
 assert.deepEqual(
   resolveToolCall("browser_tabs", { operation: "navigate", tabId: 7, url: "https://example.com" }),

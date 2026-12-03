@@ -1,4 +1,4 @@
-// Legacy agy-in-chrome tool definitions, retained for grouped-action routing
+// Legacy browser tool definitions, retained for grouped-action routing
 // and to keep the original browser capabilities available as fallbacks. The
 // standard stdio MCP server advertises five grouped tools to keep its
 // model-facing API compact.
@@ -175,7 +175,7 @@ const LEGACY_TOOLS = [
         .boolean()
         .optional()
         .describe(
-          "Optional, for the `screenshot` and `zoom` actions. Set true to write the captured image to disk (under ~/.config/agy-in-chrome/screenshots/) and return its absolute path in the result so it can be opened or shared. Default false."
+          "Optional, for the `screenshot` and `zoom` actions. Set true to write the captured image to disk (under ~/.config/agent-in-chrome/screenshots/) and return its absolute path in the result so it can be opened or shared. Default false."
         )
     }
   },

@@ -20,7 +20,7 @@ function configFile() {
   try {
     return JSON.parse(
       fs.readFileSync(
-        path.join(os.homedir(), ".config", "agy-in-chrome", "config.json"),
+        path.join(os.homedir(), ".config", "agent-in-chrome", "config.json"),
         "utf-8"
       )
     );
@@ -46,15 +46,14 @@ function currentUser() {
 export function getPipePath() {
   // Env override first, so a test harness can stand up a whole host + client
   // fleet on a scratch address without disturbing the live one.
-  if (process.env.AGY_CHROME_PIPE) return process.env.AGY_CHROME_PIPE;
-  if (process.env.OCIC_PIPE) return process.env.OCIC_PIPE;
+  if (process.env.AGENT_IN_CHROME_PIPE) return process.env.AGENT_IN_CHROME_PIPE;
   const configured = configFile().pipe;
   if (configured) return configured;
   // Windows pipe names live in a flat namespace and allow almost anything;
   // POSIX socket paths are length-limited (~104 bytes), so keep both short.
   const user = currentUser().replace(/[^\w.-]/g, "_").slice(0, 32);
   if (process.platform === "win32") {
-    return `\\\\.\\pipe\\agy-in-chrome-${user}`;
+    return `\\\\.\\pipe\\agent-in-chrome-${user}`;
   }
   return path.join(socketDir(), "bridge.sock");
 }
@@ -69,7 +68,7 @@ export function socketDir() {
   } catch {}
   return path.join(
     os.tmpdir(),
-    `agy-in-chrome-${uid ?? currentUser().replace(/[^\w.-]/g, "_")}`
+    `agent-in-chrome-${uid ?? currentUser().replace(/[^\w.-]/g, "_")}`
   );
 }
 

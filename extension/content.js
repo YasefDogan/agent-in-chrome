@@ -878,7 +878,7 @@
 
     const style = document.createElement("style");
     style.textContent = `
-      .agy-frame {
+      .agent-frame {
         position: fixed;
         inset: 0;
         pointer-events: none;
@@ -888,7 +888,7 @@
         transition: opacity 280ms ease;
         animation: agyFramePulse 2.6s ease-in-out infinite;
       }
-      .agy-frame::before {
+      .agent-frame::before {
         content: "";
         position: absolute;
         inset: 0;
@@ -899,8 +899,8 @@
           radial-gradient(180px 180px at 100% 100%, rgba(96, 165, 250, 0.75), transparent 70%);
         animation: agyCorners 2.6s ease-in-out infinite;
       }
-      .agy-frame.on { opacity: 1; }
-      .agy-frame.burst { animation: agyBurst 700ms ease-out; }
+      .agent-frame.on { opacity: 1; }
+      .agent-frame.burst { animation: agentBurst 700ms ease-out; }
       @keyframes agyFramePulse {
         0%, 100% { box-shadow: inset 0 0 0 1px rgba(219, 234, 254, 0.35), inset 0 0 55px rgba(37, 99, 235, 0.50), inset 0 0 110px rgba(37, 99, 235, 0.22); }
         50%      { box-shadow: inset 0 0 0 1px rgba(219, 234, 254, 0.60), inset 0 0 85px rgba(59, 130, 246, 0.75), inset 0 0 170px rgba(37, 99, 235, 0.35); }
@@ -913,7 +913,7 @@
         0%   { box-shadow: inset 0 0 0 2px rgba(191, 219, 254, 0.95), inset 0 0 130px rgba(96, 165, 250, 0.85); }
         100% { box-shadow: inset 0 0 0 1px rgba(219, 234, 254, 0.35), inset 0 0 55px rgba(37, 99, 235, 0.50); }
       }
-      .agy-pill {
+      .agent-pill {
         position: fixed;
         left: 50%;
         top: 26px;
@@ -933,7 +933,7 @@
         transition: opacity 280ms ease, transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
         white-space: nowrap;
       }
-      .agy-pill::after {
+      .agent-pill::after {
         content: "";
         position: absolute;
         inset: 0;
@@ -941,8 +941,8 @@
         transform: translateX(-120%);
         animation: agySheen 2.8s ease-in-out 1s infinite;
       }
-      .agy-pill.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
-      .agy-dot {
+      .agent-pill.on { opacity: 1; transform: translate(-50%, 0) scale(1); }
+      .agent-dot {
         width: 11px;
         height: 11px;
         border-radius: 9999px;
@@ -960,15 +960,15 @@
         100% { box-shadow: 0 0 0 0 rgba(124, 245, 199, 0); }
       }
       @media (prefers-reduced-motion: reduce) {
-        .agy-frame, .agy-frame::before, .agy-pill::after, .agy-dot { animation: none; }
+        .agent-frame, .agent-frame::before, .agent-pill::after, .agent-dot { animation: none; }
       }
     `;
 
     const frame = document.createElement("div");
-    frame.className = "agy-frame";
+    frame.className = "agent-frame";
     const pill = document.createElement("div");
-    pill.className = "agy-pill";
-    pill.innerHTML = `<span class="agy-dot"></span><span>Agent is working on this page</span>`;
+    pill.className = "agent-pill";
+    pill.innerHTML = `<span class="agent-dot"></span><span>Agent is working on this page</span>`;
 
     shadow.appendChild(style);
     shadow.appendChild(frame);
@@ -1013,7 +1013,7 @@
 
     const style = document.createElement("style");
     style.textContent = `
-      .agy-cursor-wrap {
+      .agent-cursor-wrap {
         position: fixed;
         top: 0;
         left: 0;
@@ -1023,15 +1023,15 @@
         opacity: 0;
         filter: drop-shadow(0 2px 4px rgba(0, 0, 0, 0.35));
       }
-      .agy-cursor-svg {
+      .agent-cursor-svg {
         display: block;
         transform-origin: 3px 2px;
         transition: transform 90ms ease;
       }
-      .agy-cursor-wrap.pressed .agy-cursor-svg {
+      .agent-cursor-wrap.pressed .agent-cursor-svg {
         transform: scale(0.86);
       }
-      .agy-click-ripple {
+      .agent-click-ripple {
         position: fixed;
         top: 0;
         left: 0;
@@ -1052,9 +1052,9 @@
     `;
 
     const wrap = document.createElement("div");
-    wrap.className = "agy-cursor-wrap";
+    wrap.className = "agent-cursor-wrap";
     wrap.innerHTML = `
-      <svg class="agy-cursor-svg" width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
+      <svg class="agent-cursor-svg" width="26" height="26" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg">
         <path d="M4 2.5L20 11.2L12.7 13.4L9.5 20.5L4 2.5Z" fill="#d97757" stroke="#ffffff" stroke-width="1.8" stroke-linejoin="round"/>
       </svg>
     `;
@@ -1076,7 +1076,7 @@
     if (action === "down") {
       st.wrap.classList.add("pressed");
       const ripple = document.createElement("div");
-      ripple.className = "agy-click-ripple";
+      ripple.className = "agent-click-ripple";
       ripple.style.setProperty("--x", `${Math.round(x)}px`);
       ripple.style.setProperty("--y", `${Math.round(y)}px`);
       st.shadow.appendChild(ripple);

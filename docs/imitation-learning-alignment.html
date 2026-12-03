@@ -320,11 +320,11 @@
   "meta": {
     "event": "recording_complete",
     "recording_id": "rec_a1b2c3",
-    "path": "~/.config/open-claude-in-chrome/recordings/2026-07-08T21-00-00",
+    "path": "~/.config/agent-in-chrome/recordings/2026-07-08T21-00-00",
     "schema": "v0"                         <span class="a">// points to the frozen structure descriptor</span>
   }
 }</code></pre>
-  <p class="small dim">Bundle on disk: <code>trace.json</code> (two tracks), <code>audio.webm</code>, <code>screenshots/</code>, <code>SCHEMA_v0.md</code> (the frozen descriptor), <code>meta.json</code>. Location: <code>~/.config/open-claude-in-chrome/recordings/&lt;ts&gt;/</code> <span class="tag his">SEB</span> confirmed good.</p>
+  <p class="small dim">Bundle on disk: <code>trace.json</code> (two tracks), <code>audio.webm</code>, <code>screenshots/</code>, <code>SCHEMA_v0.md</code> (the frozen descriptor), <code>meta.json</code>. Location: <code>~/.config/agent-in-chrome/recordings/&lt;ts&gt;/</code> <span class="tag his">SEB</span> confirmed good.</p>
 
   <h2><span class="n">12</span>The implied complement: execute_code <span class="tag his" style="font-size:11px;">SEB · keep in mind</span></h2>
   <p><span class="tag his">SEB</span> This is the complement to <code>execute_code</code>. The rollout provides everything needed to compose one robust <code>execute_code</code> call that runs the whole workflow: the anchors give durable selectors, the effect windows give the expected post-conditions to assert between steps, the narration gives the why. We learn the exact shape when we do the imitation learning, but the recorder should be built knowing its output feeds a single batched call, not just step-by-step replay.</p>

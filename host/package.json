@@ -1,6 +1,6 @@
 {
   "name": "agent-in-chrome-host",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "private": true,
   "description": "MCP server and native messaging host for Agent in Chrome",
   "type": "module",

@@ -23,20 +23,24 @@
 ---
 
 > [!NOTE]
-> **Attribution & Origin:** This project is built upon the open-source codebase of [**noemica-io/open-claude-in-chrome**](https://github.com/noemica-io/open-claude-in-chrome). It has been refactored and redesigned for the `agy` CLI/IDE while retaining the standard MCP interface for other compatible clients, including local-model hosts.
+> **Attribution & Origin:** This project builds on [**noemica-io/open-claude-in-chrome**](https://github.com/noemica-io/open-claude-in-chrome), with a provider-neutral MCP interface for compatible clients and local models.
 
 ## Overview
 
-**Agent in Chrome** connects an MCP-compatible agent directly to your real Chromium browser via the **Model Context Protocol (MCP)** and **Chrome Native Messaging**. The project does not call a hosted LLM API; model selection and local inference are configured by the MCP client.
+**Agent in Chrome** connects an MCP-compatible client to Chromium via the **Model Context Protocol (MCP)** and **Chrome Native Messaging**. It does not call a hosted LLM API; model choice and inference are configured by the client.
 
 Unlike standard sandboxed headless browsers, Agent in Chrome gives your AI agent access to your active browser context — including existing logins, authenticated sessions, cookies, and extensions — while giving you full visual transparency over what the agent does.
+
+## In-browser chat status
+
+The extension currently exposes MCP tools; an in-browser side-panel chat is proposed in [`chat.md`](chat.md), not implemented yet. The DeepSeek R1 sample is a separate OpenRouter benchmark, not a built-in model connection.
 
 ---
 
 ## Key Features
 
-- **No Domain Blocklists**: Official Claude in Chrome blocks 58+ domains (Reddit, Twitter/X, banking, crypto, news sites). Agent in Chrome has **zero restrictions** — automate anywhere across the web.
-- **Zero Conflict with Claude in Chrome**: Specially re-engineered to run simultaneously alongside Anthropic's official extension on the same machine without colliding over registry entries, sockets, or tab groups.
+- **User-controlled access**: Chrome permissions and the active browser session determine which pages are available; no hidden access to credentials or browser storage is provided.
+- **Coexists with Claude in Chrome**: Uses its own native-host identifier, pipe, and `Agent` tab group.
 - **Dedicated `Agent` Tab Groups**: Automated tabs are grouped under a distinct blue **`Agent`** tab badge in Chrome. Agent never touches, mixes, or accidentally closes your personal or Claude tabs.
 - **Dual Execution Engine**:
   - **CDP Mouse & Keyboard (`computer`)**: Real mouse clicks (`mousePressed`, `mouseReleased`), moves, scroll gestures, and typing.
@@ -57,11 +61,11 @@ You can run official Claude (Claude Desktop / Claude Code) and Agent in Chrome *
 | :--- | :--- | :--- |
 | **Extension Name** | Claude in Chrome | **Agent in Chrome** |
 | **Extension ID** | `fcoeoabgfenejglbffodgkkbkcdhcgfn` | Unique unpacked ID (e.g. `enecij...`) |
-| **Native Host Identifier** | `com.anthropic.claude_browser_extension` | **`com.antigravity.agy_in_chrome`** |
-| **Windows Registry Key** | `HKCU\...\NativeMessagingHosts\com.anthropic.*` | **`HKCU\...\NativeMessagingHosts\com.antigravity.agy_in_chrome`** |
-| **IPC Channel (Named Pipe)** | `\\.\pipe\claude-in-chrome-*` | **`\\.\pipe\agy-in-chrome-<user>`** |
+| **Native Host Identifier** | `com.anthropic.claude_browser_extension` | **`com.agentin.chrome`** |
+| **Windows Registry Key** | `HKCU\...\NativeMessagingHosts\com.anthropic.*` | **`HKCU\...\NativeMessagingHosts\com.agentin.chrome`** |
+| **IPC Channel (Named Pipe)** | `\\.\pipe\claude-in-chrome-*` | **`\\.\pipe\agent-in-chrome-<user>`** |
 | **Tab Group Title** | `Claude` / `MCP` | **`Agent`** (Blue badge) |
-| **Config & Logs Path** | `~/.config/open-claude-in-chrome/` | **`~/.config/agy-in-chrome/`** |
+| **Config & Logs Path** | `~/.config/open-claude-in-chrome/` | **`~/.config/agent-in-chrome/`** |
 
 ---
 
@@ -69,9 +73,9 @@ You can run official Claude (Claude Desktop / Claude Code) and Agent in Chrome *
 
 ```
 ┌─────────────────────────────────────────────────────────────┐
-│ Google Antigravity (agy CLI / Antigravity IDE)             │
+│ MCP-compatible client (OpenCode, Claude Code, local host)  │
 │                                                             │
-│ MCP Client Configuration (~/.gemini/config/mcp_config.json) │
+│ MCP client configuration (location varies by client)       │
 └──────────────────────────────┬──────────────────────────────┘
                                │ Stdio MCP Protocol
                                ▼
@@ -80,7 +84,7 @@ You can run official Claude (Claude Desktop / Claude Code) and Agent in Chrome *
 │   • 5 focused MCP tools                                     │
 └──────────────────────────────┬──────────────────────────────┘
                                │ IPC (Windows Named Pipe / Unix Socket)
-                               │ \\.\pipe\agy-in-chrome-<username>
+                               │ \\.\pipe\agent-in-chrome-<username>
                                ▼
 ┌─────────────────────────────────────────────────────────────┐
 │ Native Messaging Host (host/native-host.js via .bat wrapper)│
@@ -99,6 +103,8 @@ You can run official Claude (Claude Desktop / Claude Code) and Agent in Chrome *
 ---
 
 ## Kurulum
+
+Tam Windows/Brave ve MCP istemcisi adımları: [`docs/INSTALL_GUIDE_TR.md`](docs/INSTALL_GUIDE_TR.md).
 
 ### Gereksinimler
 - Node.js (v18 veya üstü)
@@ -224,7 +230,7 @@ While a call runs, the page itself gets a blue edge glow and an “Agent is work
 ## Project Structure
 
 ```
-agy-in-chrome/
+ agent-in-chrome/
 ├── extension/                  # Manifest V3 Chrome Extension
 │   ├── manifest.json           # Extension manifest (Agent in Chrome)
 │   ├── background.js           # Service worker, CDP bridge, tab group management
@@ -251,4 +257,4 @@ agy-in-chrome/
 ## License
 
 This project is licensed under the [MIT License](LICENSE).
-Portions derived from `noemica-io/open-claude-in-chrome`. Custom modifications for Google Antigravity & Agent independence by MainMi.
+Portions derived from `noemica-io/open-claude-in-chrome`. See [CHANGELOG.md](CHANGELOG.md) for fork history.

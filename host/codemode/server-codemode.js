@@ -2,7 +2,7 @@
 // Code-mode MCP server: exposes `execute_code` plus two sibling visual tools
 // (`screenshot`, `zoom`) that the model uses outside the sandbox when it
 // needs to see the page. Everything else from the upstream
-// open-claude-in-chrome tool set is reachable via `chrome.*` inside
+// Agent in Chrome's tool set is reachable via `chrome.*` inside
 // execute_code. Image content from screenshot/zoom is preserved by passing
 // the upstream MCP CallToolResult through unchanged.
 //
@@ -80,7 +80,7 @@ async function main() {
   });
 
   const server = new McpServer(
-    { name: "agy-in-chrome-codemode", version: "1.0.0" },
+    { name: "agent-in-chrome-codemode", version: "1.0.1" },
     { instructions: SERVER_INSTRUCTIONS }
   );
 

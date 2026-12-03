@@ -1,7 +1,7 @@
 # chat.md — Yan panel sohbeti: çoklu backend spesifikasyonu
 
 Amaç: eklenti ikonuna basınca yan panelde tek bir sohbet açılsın; üstteki
-sekmelerden motor seçilsin (opencode / Claude Code / Codex / agy / Gemini) ve
+sekmelerden motor seçilsin (OpenCode / Claude Code / Codex / Agent in Chrome / Gemini) ve
 yazılan mesaj o motorla, **yandaki aktif sekme üzerinde** çalışsın. Terminal
 açılmayacak: hiçbir CLI penceresi görünmeyecek, hepsi arka planda.
 Kod yazımı bu dosyadan sonra, ayrı adımda yapılacak.
@@ -13,7 +13,7 @@ Kod yazımı bu dosyadan sonra, ayrı adımda yapılacak.
 | opencode | Evet | `opencode serve --port <p>` (gizli süreç) | HTTP + SSE |
 | Claude Code | Evet | `claude -p --output-format stream-json` | JSONL (stdout) |
 | Codex | Evet | `codex exec --json` veya `codex app-server` | JSONL / JSON-RPC |
-| agy (Agent in Chrome MCP) | Evet | Mevcut named-pipe MCP sunucusu | MCP `tools/call` |
+| Agent in Chrome MCP | Evet | Mevcut named-pipe MCP sunucusu | MCP `tools/call` |
 | Gemini / ChatGPT / Claude web | Evet | Süreç gerekmez (sekme otomasyonu) | DOM + `MutationObserver` |
 | Claude Desktop | **Hayır** | — | Desktop bir MCP istemcisi; dışarıdan sohbetine mesaj enjekte edilemez |
 
@@ -25,13 +25,13 @@ Chrome tarafından ayağa kaldırılıyor ve arka planda kalıcı.
 
 ```
 sidepanel/panel.js  (sekme çubuğu + sohbet)
-   │  chrome.runtime.connectNative("com.antigravity.agy_in_chrome")
+   │  chrome.runtime.connectNative("com.agentin.chrome")
    ▼
 native-host.js  ──►  backends/<id>.js
    │                   ├── opencode.js   (spawn + HTTP/SSE)
    │                   ├── claude.js     (spawn + JSONL)
    │                   ├── codex.js      (spawn + JSONL)
-   │                   ├── agy.js        (pipe üzerinden MCP)
+   │                   ├── agent-in-chrome.js (pipe üzerinden MCP)
    │                   └── gemini.js     (sekme otomasyonu, background üzerinden)
    ▼
 panel  ◄── chat.delta / chat.tool / chat.done / chat.error
@@ -47,7 +47,7 @@ panel  ◄── chat.delta / chat.tool / chat.done / chat.error
 
 ```
 ┌────────────────────────────────────────────┐
-│ opencode │ Claude Code │ Codex │ agy │ Web  │  ← sekme çubuğu
+│ OpenCode │ Claude Code │ Codex │ Agent in Chrome │ Web │  ← sekme çubuğu
 ├────────────────────────────────────────────┤
 │  ● hazır / başlatılıyor / hata             │  ← durum satırı
 │                                            │
@@ -64,7 +64,7 @@ panel  ◄── chat.delta / chat.tool / chat.done / chat.error
 - Sekme değişince o backend'in oturumu korunur; geçmiş sekme başına ayrı.
 - `Enter` gönderir, `Shift+Enter` alt satır.
 - `Esc` / durdur düğmesi çalışan turu iptal eder (`chat.cancel`).
-- İlk açılışta sekme sırası: opencode, Claude Code, Codex, agy, Web.
+- İlk açılışta sekme sırası: OpenCode, Claude Code, Codex, Agent in Chrome, Web.
 
 ## 4. Ortak adaptör arayüzü
 
@@ -104,8 +104,8 @@ Yeni motor eklemek = tek dosya + `host/backends/index.js` içine bir satır.
 - Uzun oturumlar için `codex app-server` (JSON-RPC) alternatifi.
 - `--cd` ile çalışma dizini verilir; `--sandbox` seçimi panelden ayarlanabilir.
 
-### agy (Agent in Chrome MCP)
-- Zaten çalışan named-pipe MCP sunucusu: `\\.\pipe\agy-in-chrome-<kullanıcı>`.
+### Agent in Chrome MCP
+- Zaten çalışan named-pipe MCP sunucusu: `\\.\pipe\agent-in-chrome-<kullanıcı>`.
 - Host bu pipe'a MCP istemcisi olarak bağlanır: `initialize` → `tools/call`.
 - Avantaj: eklentinin kendi araç setiyle birebir aynı yetenekler; model seçimi
   opencode tarafında kalır.
@@ -141,10 +141,17 @@ Yeni motor eklemek = tek dosya + `host/backends/index.js` içine bir satır.
 4. [ ] opencode adaptörü (HTTP + SSE) — ilk uçtan uca hedef.
 5. [ ] Claude Code adaptörü (`stream-json`, `--resume`).
 6. [ ] Codex adaptörü (`exec --json`).
-7. [ ] agy adaptörü (pipe üzerinden MCP).
+7. [ ] Agent in Chrome adaptörü (pipe üzerinden MCP).
 8. [ ] Araç çağrılarını `executeAgentTool` + CDP katmanına bağlama,
        `workingIndicator` entegrasyonu.
 9. [ ] Web (Gemini/ChatGPT/Claude) adaptörü.
 
 > Sıra önemli: 4 bittiğinde panel uçtan uca çalışır; 5–9 aynı iskelete dosya
 > eklemekten ibarettir.
+
+## Uygulanabilirlik incelemesi (2026-12-03)
+
+- Tarayıcı içi sohbet mümkündür: MV3 `sidePanel` arayüzü ve bu depodaki Native Messaging/MCP köprüsü temel sağlar. Çoklu motor desteği ise ayrı adaptörler, akışlı yanıt, iptal ve oturum yönetimi gerektirir; mevcut eklentide henüz sohbet paneli yoktur.
+- DeepSeek örneği `REAL/src/agisdk/REAL/harness.md` içindeki OpenRouter benchmark yapılandırmasıdır; eklentinin model entegrasyonu değildir. DeepSeek, MCP araç çağrısını destekleyen bir MCP istemcisi üzerinden kullanılabilir; yalnızca bu örneği kopyalamak Chrome sohbetini eklemez.
+- Açık görev talimatı, o görevdeki sıradan görünür eylemler için yeterli yetkidir. Kullanıcı “gönder/kaydet” dediyse aynı işlem için tekrar tekrar onay sorulmaz; belirsizlikte durulur. Parola/OTP, ödeme, hesap silme ve toplu dış etki kapsam dışıdır.
+- Panelin ilk dilimi: sohbet görünümü, seçili motor, işlem durumu, durdurma ve görev geçmişi. Model bağlantısı ve araç yürütme bundan sonra ayrı ayrı test edilmelidir; bu not tek başına güvenli sınırsız erişim anlamına gelmez.

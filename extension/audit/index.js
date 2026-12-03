@@ -293,7 +293,7 @@ export async function noteAction({ clientId, tool, action, tabId, detail, postTo
 //
 // IndexedDB is what the options page reads, but it is not somewhere a person or
 // an agent can look. Checkpointing the session to
-// ~/.config/open-claude-in-chrome/audits/<sessionId>/audit.json makes an audit
+// ~/.config/agent-in-chrome/audits/<sessionId>/audit.json makes an audit
 // inspectable from outside the browser while its tabs are still open, and
 // survives the profile being cleared.
 //

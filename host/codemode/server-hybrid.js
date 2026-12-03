@@ -41,7 +41,7 @@ const RECORDER_INSTRUCTIONS = `
 
 This server is also a Claude Code channel. When the operator finishes recording
 an expert browser rollout, a one-way event arrives as:
-  <channel source="open-claude-in-chrome-hybrid" event="recording_complete" recording_id="..." path="..." schema="v0">...</channel>
+  <channel source="agent-in-chrome-hybrid" event="recording_complete" recording_id="..." path="..." schema="v0">...</channel>
 On receiving it:
 1. IMMEDIATELY call the recording_ack tool with the recording_id, to confirm delivery.
 2. In "path" you'll find trace.json and SCHEMA_<version>.md. READ SCHEMA_<version>.md
@@ -147,7 +147,7 @@ async function main() {
   });
 
   const server = new Server(
-    { name: "agy-in-chrome-hybrid", version: "1.0.0" },
+    { name: "agent-in-chrome-hybrid", version: "1.0.1" },
     {
       capabilities: {
         tools: {},

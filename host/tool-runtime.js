@@ -1,4 +1,4 @@
-// Shared runtime for agy-in-chrome tools.
+// Shared runtime for Agent in Chrome tools.
 //
 // Joins the browser bridge as a client and exposes a single
 // `callTool(name, args)` entry point. The bridge is owned by the native host,
@@ -297,8 +297,21 @@ export function coerceArgs(args) {
   return args;
 }
 
-function textResult(text) {
-  return { content: [{ type: "text", text }] };
+function textResult(text, isError = false) {
+  const result = { content: [{ type: "text", text }] };
+  if (isError) result.isError = true;
+  return result;
+}
+
+export function toolErrorResult(err) {
+  const message = err && typeof err === "object" && "message" in err
+    ? String(err.message)
+    : String(err);
+  return textResult(`Error: ${message}`, true);
+}
+
+function stringifyResult(result) {
+  return JSON.stringify(result, null, 2) ?? String(result);
 }
 
 /**
@@ -321,9 +334,9 @@ export async function callTool(toolName, args) {
     const result = await sendToExtension(request.name, request.args, timeoutMs);
     if (typeof result === "string") return textResult(result);
     if (result && result.content) return result;
-    return textResult(JSON.stringify(result, null, 2));
+    return textResult(stringifyResult(result));
   } catch (err) {
-    return textResult(`Error: ${err.message}`);
+    return toolErrorResult(err);
   } finally {
     // Any call — success or failure — restarts the turn clock.
     armTurnIdle();

@@ -36,7 +36,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 function fakeExtension(pipe = PIPE) {
   const proc = spawn(process.execPath, [HOST], {
-    env: { ...process.env, OCIC_PIPE: pipe },
+    env: { ...process.env, AGENT_IN_CHROME_PIPE: pipe },
     stdio: ["pipe", "pipe", "pipe"]
   });
 
@@ -368,7 +368,7 @@ await test("a real session joins the host instead of owning anything", async (pi
   await waitFor(async () => await bridgeIsHeld(pipe), 5000, "host serving");
 
   const session = spawn(process.execPath, [SESSION], {
-    env: { ...process.env, OCIC_PIPE: pipe },
+    env: { ...process.env, AGENT_IN_CHROME_PIPE: pipe },
     stdio: ["ignore", "pipe", "pipe"]
   });
   const err = [];
@@ -415,7 +415,7 @@ await test("a session started before the browser reconnects when it appears", as
   // one an ordinary user hits every time they open their editor before their
   // browser, had never been exercised at all.
   const session = spawn(process.execPath, [SESSION], {
-    env: { ...process.env, OCIC_PIPE: pipe },
+    env: { ...process.env, AGENT_IN_CHROME_PIPE: pipe },
     stdio: ["ignore", "pipe", "pipe"]
   });
   const err = [];

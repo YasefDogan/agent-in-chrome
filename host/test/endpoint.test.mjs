@@ -45,7 +45,7 @@ function asPlatform(p, fn) {
 // Re-import per platform: the module reads process.platform at call time, not
 // import time, so one import is enough — but the cache key must not be reused
 // across a mutated env, so env overrides are cleared first.
-delete process.env.OCIC_PIPE;
+delete process.env.AGENT_IN_CHROME_PIPE;
 const { getPipePath, socketDir } = await import("../endpoint.js");
 
 console.log("\nRendezvous address\n");
@@ -55,6 +55,7 @@ check("windows: a pipe under \\\\.\\pipe\\, no separators in the name", () => {
   assert(p.startsWith("\\\\.\\pipe\\"), `not a pipe name: ${p}`);
   const leaf = p.slice("\\\\.\\pipe\\".length);
   assert(leaf.length > 0, "empty pipe name");
+  assert(leaf.startsWith("agent-in-chrome-"), `unexpected product pipe name: ${leaf}`);
   assert(!leaf.includes("\\") && !leaf.includes("/"), `separator in pipe name: ${leaf}`);
 });
 
@@ -130,17 +131,17 @@ check("both platforms: a passwd-less account still resolves an address", () => {
   }
 });
 
-check("env override wins on every platform", () => {
-  process.env.OCIC_PIPE = "/tmp/scratch-bridge.sock";
+check("branded env override wins on every platform", () => {
+  process.env.AGENT_IN_CHROME_PIPE = "/tmp/scratch-bridge.sock";
   try {
     for (const platform of ["win32", "linux", "darwin"]) {
       assert(
         asPlatform(platform, () => getPipePath()) === "/tmp/scratch-bridge.sock",
-        `${platform} ignored OCIC_PIPE`
+        `${platform} ignored AGENT_IN_CHROME_PIPE`
       );
     }
   } finally {
-    delete process.env.OCIC_PIPE;
+    delete process.env.AGENT_IN_CHROME_PIPE;
   }
 });
 

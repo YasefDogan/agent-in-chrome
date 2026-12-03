@@ -3,7 +3,8 @@ param (
     [string]$ExtensionId
 )
 
-$HostName = "com.antigravity.agy_in_chrome"
+$HostName = "com.agentin.chrome"
+$LegacyHostName = "com.antigravity.agy_in_chrome"
 $ScriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 $HostDir = Join-Path $ScriptDir "host"
 $WrapperBat = Join-Path $HostDir "native-host-wrapper.bat"
@@ -75,6 +76,24 @@ foreach ($regPath in $RegTargets) {
     }
 }
 
+# Remove the old fork registration so a stale native host cannot keep owning
+# the previous pipe after the extension has moved to the new host name.
+$LegacyRegTargets = @(
+    "HKCU:\Software\Google\Chrome\NativeMessagingHosts\$LegacyHostName",
+    "HKCU:\Software\Microsoft\Edge\NativeMessagingHosts\$LegacyHostName",
+    "HKCU:\Software\BraveSoftware\Brave-Browser\NativeMessagingHosts\$LegacyHostName"
+)
+foreach ($regPath in $LegacyRegTargets) {
+    if (Test-Path $regPath) {
+        try {
+            Remove-Item -Path $regPath -Recurse -Force
+            Write-Host "Removed legacy native host: $regPath" -ForegroundColor Yellow
+        } catch {
+            Write-Warning "Could not remove legacy native host: $regPath"
+        }
+    }
+}
+
 Write-Host ""
 Write-Host "==================================================" -ForegroundColor Cyan
 Write-Host " Setup complete! Host registered for Agent." -ForegroundColor Cyan
@@ -83,7 +102,7 @@ Write-Host ""
 Write-Host "To add this MCP server to Agent, configure:"
 Write-Host @"
 `"mcpServers`": {
-  `"agy-in-chrome`": {
+  `"agent-in-chrome`": {
     `"command`": `"$($NodePath.Replace('\', '\\'))`",
     `"args`": [`"$($((Join-Path $HostDir 'mcp-server.js')).Replace('\', '\\'))`"]
   }

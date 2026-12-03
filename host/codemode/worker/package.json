@@ -1,5 +1,5 @@
 {
-  "name": "open-claude-in-chrome-codemode-worker",
+  "name": "agent-in-chrome-codemode-worker",
   "version": "1.0.0",
   "private": true,
   "type": "module",

@@ -12,7 +12,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 
-import { init, callTool, shutdown, coerceArgs } from "./tool-runtime.js";
+import { init, callTool, shutdown, coerceArgs, toolErrorResult } from "./tool-runtime.js";
 import { TOOLS, resolveToolCall } from "./tool-definitions.js";
 import { watchParent } from "./parent-watch.js";
 
@@ -39,10 +39,10 @@ await init();
 const server = new McpServer(
   {
     name: "agent-in-chrome",
-    version: "1.0.0"
+    version: "1.0.1"
   },
   {
-    instructions: `agent-in-chrome drives the operator's real browser (their logins, cookies, sessions).
+    instructions: `Agent in Chrome drives the operator's real browser (their logins, cookies, sessions).
 
 ## Read cheaply (context budget)
 - Read with text, not pixels: one \`javascript_tool\` expression returning a small JSON string, or \`read_page\` (compact, ~200 tokens). A 1024px screenshot costs roughly 1k+ vision tokens and needs a vision-capable model, so take one only when the pixels themselves matter (layout, canvas, visual state, "what do you see").
@@ -86,7 +86,7 @@ for (const t of TOOLS) {
         const request = resolveToolCall(t.name, args);
         return callTool(request.name, request.args);
       } catch (err) {
-        return { content: [{ type: "text", text: `Error: ${err.message}` }] };
+        return toolErrorResult(err);
       }
     }
   );
