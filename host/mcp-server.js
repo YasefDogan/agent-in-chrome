@@ -38,11 +38,11 @@ await init();
 
 const server = new McpServer(
   {
-    name: "agy-in-chrome",
+    name: "agent-in-chrome",
     version: "1.0.0"
   },
   {
-    instructions: `agy-in-chrome drives the operator's real browser (their logins, cookies, sessions).
+    instructions: `agent-in-chrome drives the operator's real browser (their logins, cookies, sessions).
 
 ## Read cheaply (context budget)
 - Read with text, not pixels: one \`javascript_tool\` expression returning a small JSON string, or \`read_page\` (compact, ~200 tokens). A 1024px screenshot costs roughly 1k+ vision tokens and needs a vision-capable model, so take one only when the pixels themselves matter (layout, canvas, visual state, "what do you see").
