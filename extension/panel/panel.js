@@ -38,7 +38,11 @@ function activeChat() {
 }
 
 function save() {
-  state.chats = state.chats.slice(-MAX_CHATS);
+  // Geçmişe yalnızca mesajı atılmış sohbetler kaydedilir; henüz boş olan
+  // "Yeni sohbet" taslağı (yazı yazılmış ama gönderilmemiş) geçmişte görünmez.
+  const sent = state.chats.filter((chat) => (chat.messages || []).length > 0);
+  const draft = state.chats.find((chat) => (chat.messages || []).length === 0 && chat.id === state.activeId);
+  state.chats = draft ? [...sent.slice(-MAX_CHATS), draft] : sent.slice(-MAX_CHATS);
   for (const chat of state.chats) chat.messages = chat.messages.slice(-MAX_MESSAGES);
   return chrome.storage.local.set({ [STORE_KEY]: state });
 }
