@@ -1,3 +1,13 @@
+// Tema tek kaynaktan gelir: ../theme.js sayfa göstergesiyle (__agy_working_host)
+// aynı paleti tanımlar; panel.css'teki :root değerleri yalnızca yedektir.
+(() => {
+  const T = self.AGENT_THEME;
+  if (!T) return;
+  const root = document.documentElement.style;
+  if (T.accent) root.setProperty("--accent", T.accent);
+  if (T.accentDeep) root.setProperty("--accent-hover", T.accentDeep);
+})();
+
 const STORE_KEY = "agent_chat_panel_v1";
 const MAX_CHATS = 12;
 const MAX_MESSAGES = 80;

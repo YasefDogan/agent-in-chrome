@@ -1,5 +1,7 @@
 :root {
   color-scheme: light;
+  /* Yedek değerler; asıl kaynak extension/theme.js (panel.js bunları
+     CSS değişkeni olarak uygular). Sayfa göstergesiyle aynı palet. */
   --bg: #edf2fa;
   --surface: #ffffff;
   --line: #d9e2f0;

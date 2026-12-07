@@ -870,6 +870,13 @@
     if (workingState && document.documentElement.contains(workingState.host)) {
       return workingState;
     }
+    // Renkler theme.js'ten gelir (manifest onu content.js'ten önce yükler);
+    // yine de eksiklik halinde eski sabit değerlere düşülür.
+    const T = self.AGENT_THEME || {
+      ringRGB: "147, 197, 253", glowRGB: "96, 165, 250", pulseRGB: "37, 99, 235",
+      pulseSoftRGB: "59, 130, 246", paleRGB: "219, 234, 254", burstRGB: "191, 219, 254",
+      pillGradient: "linear-gradient(135deg, #1d4ed8 0%, #2563eb 45%, #6366f1 100%)"
+    };
     const host = document.createElement("div");
     host.id = "__agy_working_host";
     host.style.cssText =
@@ -882,7 +889,7 @@
         position: fixed;
         inset: 0;
         pointer-events: none;
-        border: 2px solid rgba(147, 197, 253, 0.9);
+        border: 2px solid rgba(${T.ringRGB}, 0.9);
         overflow: hidden;
         opacity: 0;
         transition: opacity 280ms ease;
@@ -893,25 +900,25 @@
         position: absolute;
         inset: 0;
         background:
-          radial-gradient(180px 180px at 0% 0%, rgba(96, 165, 250, 0.75), transparent 70%),
-          radial-gradient(180px 180px at 100% 0%, rgba(96, 165, 250, 0.75), transparent 70%),
-          radial-gradient(180px 180px at 0% 100%, rgba(96, 165, 250, 0.75), transparent 70%),
-          radial-gradient(180px 180px at 100% 100%, rgba(96, 165, 250, 0.75), transparent 70%);
+          radial-gradient(180px 180px at 0% 0%, rgba(${T.glowRGB}, 0.75), transparent 70%),
+          radial-gradient(180px 180px at 100% 0%, rgba(${T.glowRGB}, 0.75), transparent 70%),
+          radial-gradient(180px 180px at 0% 100%, rgba(${T.glowRGB}, 0.75), transparent 70%),
+          radial-gradient(180px 180px at 100% 100%, rgba(${T.glowRGB}, 0.75), transparent 70%);
         animation: agyCorners 2.6s ease-in-out infinite;
       }
       .agent-frame.on { opacity: 1; }
       .agent-frame.burst { animation: agentBurst 700ms ease-out; }
       @keyframes agyFramePulse {
-        0%, 100% { box-shadow: inset 0 0 0 1px rgba(219, 234, 254, 0.35), inset 0 0 55px rgba(37, 99, 235, 0.50), inset 0 0 110px rgba(37, 99, 235, 0.22); }
-        50%      { box-shadow: inset 0 0 0 1px rgba(219, 234, 254, 0.60), inset 0 0 85px rgba(59, 130, 246, 0.75), inset 0 0 170px rgba(37, 99, 235, 0.35); }
+        0%, 100% { box-shadow: inset 0 0 0 1px rgba(${T.paleRGB}, 0.35), inset 0 0 55px rgba(${T.pulseRGB}, 0.50), inset 0 0 110px rgba(${T.pulseRGB}, 0.22); }
+        50%      { box-shadow: inset 0 0 0 1px rgba(${T.paleRGB}, 0.60), inset 0 0 85px rgba(${T.pulseSoftRGB}, 0.75), inset 0 0 170px rgba(${T.pulseRGB}, 0.35); }
       }
       @keyframes agyCorners {
         0%, 100% { opacity: 0.55; }
         50%      { opacity: 1; }
       }
       @keyframes agyBurst {
-        0%   { box-shadow: inset 0 0 0 2px rgba(191, 219, 254, 0.95), inset 0 0 130px rgba(96, 165, 250, 0.85); }
-        100% { box-shadow: inset 0 0 0 1px rgba(219, 234, 254, 0.35), inset 0 0 55px rgba(37, 99, 235, 0.50); }
+        0%   { box-shadow: inset 0 0 0 2px rgba(${T.burstRGB}, 0.95), inset 0 0 130px rgba(${T.glowRGB}, 0.85); }
+        100% { box-shadow: inset 0 0 0 1px rgba(${T.paleRGB}, 0.35), inset 0 0 55px rgba(${T.pulseRGB}, 0.50); }
       }
       .agent-pill {
         position: fixed;
@@ -923,11 +930,11 @@
         gap: 10px;
         padding: 15px 24px;
         border-radius: 9999px;
-        background: linear-gradient(135deg, #1d4ed8 0%, #2563eb 45%, #6366f1 100%);
+        background: ${T.pillGradient};
         color: #fff;
         font: 600 15px/1.35 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         letter-spacing: 0.2px;
-        box-shadow: 0 10px 26px rgba(37, 99, 235, 0.45);
+        box-shadow: 0 10px 26px rgba(${T.pulseRGB}, 0.45);
         overflow: hidden;
         opacity: 0;
         transition: opacity 280ms ease, transform 300ms cubic-bezier(0.22, 1, 0.36, 1);
