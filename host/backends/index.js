@@ -1,7 +1,8 @@
 const loaders = {
   opencode: () => import("./opencode.js"),
   claude: () => import("./claude.js"),
-  agy: () => import("./agy.js")
+  agy: () => import("./agy.js"),
+  codex: () => import("./codex.js")
 };
 
 const cache = new Map();
