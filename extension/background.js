@@ -3,6 +3,7 @@
 
 import * as humanize from "./humanize/index.js";
 import * as audit from "./audit/index.js";
+import { handleMessage as handleWebchatMessage, isWebBackend } from "./webchat.js";
 
 // Prevent unhandled rejections from killing the service worker
 self.addEventListener("unhandledrejection", (event) => {
@@ -3686,6 +3687,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       });
     })().catch((error) => sendResponse({ ok: false, error: String(error.message || error) }));
     return true;
+  }
+  // Deneysel web sohbet modu (Gemini/ChatGPT): native host'a hiç gitmeden
+  // webchat.js DOM otomasyonuyla yürütür.
+  if (msg && typeof msg.type === "string" && msg.type.startsWith("panel:chat-") && isWebBackend(msg.backend)) {
+    handleWebchatMessage(msg, sendResponse);
+    return;
   }
   if (msg?.type === "panel:chat-info") {
     if (!nativePort) { sendResponse({ ok: false, error: "Native host bağlı değil. Tarayıcıyı yeniden başlat." }); return; }

@@ -44,8 +44,12 @@ let drawerStep = "model";
 let modelDirty = false;
 
 // Her backend'in panelde görünen adı ve model düğmesindeki nokta rengi.
-const BACKEND_LABELS = { opencode: "OpenCode", claude: "Claude Code", codex: "Codex", agy: "Antigravity" };
-const BACKEND_COLORS = { opencode: "#6c63ff", claude: "#d97757", codex: "#10a37f", agy: "#4285f4" };
+const BACKEND_LABELS = { opencode: "OpenCode", claude: "Claude Code", codex: "Codex", agy: "Antigravity", "gemini-web": "Gemini (web)", "chatgpt-web": "ChatGPT (web)" };
+const BACKEND_COLORS = { opencode: "#6c63ff", claude: "#d97757", codex: "#10a37f", agy: "#4285f4", "gemini-web": "#4285f4", "chatgpt-web": "#10a37f" };
+// Deneysel web modu: model listesi yok, mesajlar Gemini/ChatGPT sekmesinden
+// DOM otomasyonuyla akıtılır (background.js webchat.js).
+const WEB_BACKENDS = new Set(["gemini-web", "chatgpt-web"]);
+const isWebBackend = (id) => WEB_BACKENDS.has(id);
 
 function backendLabel(id) {
   return BACKEND_LABELS[id] || id;
@@ -56,7 +60,10 @@ function shortModelLabel(model) {
 }
 
 function modelLine(chat) {
-  const backend = backendLabel(chat?.backend || "opencode");
+  const backendId = chat?.backend || "opencode";
+  const backend = backendLabel(backendId);
+  // Web modunda model/efor yok: yalnızca backend adı görünür.
+  if (isWebBackend(backendId)) return backend;
   if (!chat?.model) return `${backend} · model seçilmedi`;
   const parts = [backend, shortModelLabel(chat.model)];
   if (chat.variant) parts.push(chat.variant);
@@ -197,7 +204,8 @@ function renderModelButton() {
   const backend = chat?.backend || "opencode";
   let text = backendLabel(backend);
   let dot = BACKEND_COLORS[backend] || null;
-  if (chat?.model) {
+  // Web modunda model seçimi yok; düğme backend adını gösterir.
+  if (chat?.model && !isWebBackend(backend)) {
     text = shortModelLabel(chat.model) + (chat.variant ? ` · ${chat.variant}` : "");
     dot = providerColor(chat.model.providerID || "");
   }
@@ -299,6 +307,12 @@ function renderModelPanel() {
 function renderModelList() {
   const chat = activeChat();
   modelList.replaceChildren();
+  if (isWebBackend(chat?.backend)) {
+    // Web modu: site kendi varsayılan modeliyle yanıtlar; seçilecek model yok.
+    const note = modelGroupTitle("Web modunda model seçimi yok — site varsayılanını kullanır.");
+    modelList.append(note);
+    return;
+  }
   const favKeys = new Set(state.favoriteModels || []);
   const favorites = [...favKeys].map((key) => models.find((item) => item.key === key)).filter(Boolean);
   if (favorites.length) {
@@ -421,9 +435,11 @@ function renderModels(data, backend = "opencode") {
   const selected = data?.defaultModel && models.find((item) => item.key === modelKey(data.defaultModel));
   if (chat && !chat.model && selected) chat.model = selected.value;
   const shown = (chat?.model && models.find((item) => item.key === modelKey(chat.model))) || selected;
-  $("modelLabel").textContent = shown
-    ? modelLine({ ...chat, backend, model: shown.value, variant: chat?.variant || shown.value.variant || null })
-    : models.length ? modelLine(chat || { backend }) : `${backendLabel(backend)} modeli bulunamadı`;
+  $("modelLabel").textContent = isWebBackend(backend)
+    ? backendLabel(backend)
+    : shown
+      ? modelLine({ ...chat, backend, model: shown.value, variant: chat?.variant || shown.value.variant || null })
+      : models.length ? modelLine(chat || { backend }) : `${backendLabel(backend)} modeli bulunamadı`;
   render();
 }
 
@@ -590,6 +606,7 @@ async function sendMessage(event) {
     requestId,
     backend: chat.backend || "opencode",
     sessionID: chat.sessionID,
+    chatId: chat.id, // web modu: sohbet başına kalıcı sekme anahtarı
     title: chat.title,
     model: chat.model ? { ...chat.model, variant: chat.variant || undefined } : null,
     text,
