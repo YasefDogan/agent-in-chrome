@@ -11,6 +11,10 @@ self.addEventListener("unhandledrejection", (event) => {
 
 const NATIVE_HOST_NAME = "com.agentin.chrome";
 
+chrome.sidePanel
+  .setPanelBehavior({ openPanelOnActionClick: true })
+  .catch((error) => console.error("side panel setup failed", error));
+
 // --- State ---
 let nativePort = null;
 let tabGroupId = null;
@@ -159,6 +163,8 @@ function connectNativeHost() {
           if (msg.ok && msg.path) pending.resolve(msg.path);
           else pending.reject(new Error(msg.error || "failed to save screenshot"));
         }
+      } else if (["chat_info", "chat_session", "chat_model", "chat_delta", "chat_done", "chat_error", "chat_reset"].includes(msg.type)) {
+        chrome.runtime.sendMessage({ ...msg, type: `panel:${msg.type}` }).catch(() => {});
       } else if (msg.id && pendingNative.has(msg.id)) {
         // Generic reply to a nativeRequest() (e.g. write_temp_file). The host
         // echoes the request id back so we can settle the matching promise.
@@ -318,7 +324,19 @@ function markAgentIdle() {
   setWorkingIndicator(lastToolTabId, false);
 }
 
-async function ensureTabGroup(createIfEmpty) {
+let ensureTabGroupPromise = null;
+
+function ensureTabGroup(createIfEmpty) {
+  // Parallel tool calls (context + create on agent connect) must not each
+  // spawn a window — share one in-flight creation.
+  if (!ensureTabGroupPromise) {
+    ensureTabGroupPromise = doEnsureTabGroup(createIfEmpty)
+      .finally(() => { ensureTabGroupPromise = null; });
+  }
+  return ensureTabGroupPromise;
+}
+
+async function doEnsureTabGroup(createIfEmpty) {
   // Check if our tab group still exists
   if (tabGroupId !== null) {
     try {
@@ -1500,6 +1518,14 @@ const toolHandlers = {
     try {
       const groupTabs = await chrome.tabs.query({ groupId: tabGroupId });
       windowId = groupTabs[0]?.windowId;
+      // If the group holds only the untouched seed tab (about:blank from
+      // ensureTabGroup), reuse it instead of stacking a second blank tab.
+      if (groupTabs.length === 1 && (groupTabs[0].url === "about:blank" || !groupTabs[0].url)) {
+        const tabs = await chrome.tabs.query({ groupId: tabGroupId });
+        const result = formatTabContext(tabs);
+        result.content[0].text = `Created new tab. Tab ID: ${groupTabs[0].id}\n\n` + result.content[0].text;
+        return result;
+      }
     } catch {}
     const tab = await chrome.tabs.create(
       windowId ? { active: false, windowId } : { active: false }
@@ -3632,24 +3658,6 @@ async function activeTabUrl() {
   }
 }
 
-// The icon is a start/stop toggle (§9 — non-negotiable). Hydrate first: after
-// an SW eviction the in-memory flag is a lie, and acting on it destroys the
-// in-flight recording.
-chrome.action.onClicked.addListener(() => {
-  recorderReady
-    .then(() => {
-      // Busy = booting the mic or processing a stop: the click is IGNORED.
-      // The toggle is live only when idle, recording, or showing a result.
-      if (recorder.busy) return;
-      recorder.busy = true;
-      const op = recorder.active ? stopRecording() : startRecording();
-      return op.finally(() => {
-        recorder.busy = false; // safety net; the copied-path clears it earlier
-      });
-    })
-    .catch((e) => console.error("recorder toggle failed", e));
-});
-
 // Behavior events from content scripts → offscreen buffer. Tab segmentation.
 // Every gate awaits hydration: an event arriving right after SW wake-up must
 // still be forwarded to the (still-recording) offscreen buffer.
@@ -3657,6 +3665,58 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg && msg.type === "audit_events") {
     audit.ingest(msg).catch(() => {});
     return; // fire-and-forget; the tab does not wait on us
+  }
+  if (msg?.type === "panel:page-context") {
+    (async () => {
+      const [tab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+      if (!Number.isInteger(tab?.id)) throw new Error("Etkin sekme bulunamadı.");
+      const response = await sendContentMessage(tab.id, { type: "getPageText" });
+      if (!response?.result) throw new Error("Sayfa metni okunamadı.");
+      let page;
+      try { page = JSON.parse(response.result); }
+      catch { page = { title: tab.title, url: tab.url, text: response.result }; }
+      sendResponse({
+        ok: true,
+        page: {
+          tabId: tab.id,
+          title: String(page.title || tab.title || "Untitled").slice(0, 240),
+          url: String(page.url || tab.url || "").slice(0, 2048),
+          text: String(page.text || "").slice(0, 10000)
+        }
+      });
+    })().catch((error) => sendResponse({ ok: false, error: String(error.message || error) }));
+    return true;
+  }
+  if (msg?.type === "panel:chat-info") {
+    if (!nativePort) { sendResponse({ ok: false, error: "Native host bağlı değil. Tarayıcıyı yeniden başlat." }); return; }
+    nativePort.postMessage({ type: "chat_info", requestId: msg.requestId, backend: msg.backend });
+    sendResponse({ ok: true });
+    return;
+  }
+  if (msg?.type === "panel:chat-send" || msg?.type === "panel:chat-model" || msg?.type === "panel:chat-cancel") {
+    if (!nativePort) { sendResponse({ ok: false, error: "Native host bağlı değil. Tarayıcıyı yeniden başlat." }); return; }
+    const type = msg.type === "panel:chat-send" ? "chat_send" : msg.type === "panel:chat-model" ? "chat_model" : "chat_cancel";
+    try {
+      nativePort.postMessage({ ...msg, type });
+      sendResponse({ ok: true });
+    } catch (error) {
+      sendResponse({ ok: false, error: String(error.message || error) });
+    }
+    return;
+  }
+  if (msg?.type === "panel:recording-status") {
+    recorderReady.then(() => sendResponse({ ok: true, active: recorder.active, busy: recorder.busy }));
+    return true;
+  }
+  if (msg?.type === "panel:recording-toggle") {
+    recorderReady.then(async () => {
+      if (recorder.busy) throw new Error("Kayıt işlemi zaten çalışıyor.");
+      recorder.busy = true;
+      try { return await (recorder.active ? stopRecording() : startRecording()); }
+      finally { recorder.busy = false; }
+    }).then((result) => sendResponse(result || { ok: true }))
+      .catch((error) => sendResponse({ ok: false, error: String(error.message || error) }));
+    return true;
   }
   if (!msg) return;
   if (msg.__ocic === "behavior_event") {

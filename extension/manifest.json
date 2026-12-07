@@ -9,6 +9,7 @@
     "debugger",
     "activeTab",
     "scripting",
+    "sidePanel",
     "nativeMessaging",
     "tabGroups",
     "windows",
@@ -25,7 +26,10 @@
     "type": "module"
   },
   "action": {
-    "default_title": "Agent in Chrome \u2014 click to start/stop recording"
+    "default_title": "Open Agent in Chrome"
+  },
+  "side_panel": {
+    "default_path": "panel/index.html"
   },
   "options_page": "recorder/options.html",
   "content_scripts": [

@@ -1,5 +1,8 @@
 Add-Type -AssemblyName System.Drawing
 
+# Agent in Chrome brand mark: blue gradient tile, white chat bubble, blue spark.
+# Geometry mirrors extension/icons/agent-in-chrome.svg (128x128 grid).
+
 function New-RoundedPath([float]$x, [float]$y, [float]$w, [float]$h, [float]$r) {
   $p = [System.Drawing.Drawing2D.GraphicsPath]::new()
   $d = $r * 2
@@ -19,38 +22,44 @@ foreach ($size in 16, 48, 128) {
   $graphics.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
   $graphics.ScaleTransform($size / 128.0, $size / 128.0)
 
+  # tile
   $tile = New-RoundedPath 3 3 122 122 34
   $tileBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
     [System.Drawing.Point]::new(12, 8), [System.Drawing.Point]::new(116, 120),
-    [System.Drawing.Color]::FromArgb(255, 16, 39, 71), [System.Drawing.Color]::FromArgb(255, 7, 17, 31))
+    [System.Drawing.Color]::FromArgb(255, 59, 130, 246), [System.Drawing.Color]::FromArgb(255, 30, 64, 175))
   $graphics.FillPath($tileBrush, $tile)
-  $graphics.DrawPath([System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(125, 91, 215, 255), 1.5), $tile)
+  $graphics.DrawPath([System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(72, 255, 255, 255), 1.5), $tile)
 
-  $window = New-RoundedPath 19 27 90 74 14
-  $glass = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(230, 10, 38, 65))
-  $graphics.FillPath($glass, $window)
-  $graphics.DrawPath([System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(220, 108, 220, 255), 2), $window)
-  $graphics.DrawLine([System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(125, 108, 220, 255), 2), 20, 45, 108, 45)
-  foreach ($x in 30, 39, 48) {
-    $color = if ($x -eq 30) { [System.Drawing.Color]::FromArgb(255, 140, 236, 255) } else { [System.Drawing.Color]::FromArgb(205, 112, 202, 255) }
-    $graphics.FillEllipse([System.Drawing.SolidBrush]::new($color), $x - 2.5, 33.5, 5, 5)
-  }
-  $graphics.DrawArc([System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(125, 84, 216, 255), 1.6), 35, 44, 60, 48, 205, 270)
+  # chat bubble + tail
+  $bubble = New-RoundedPath 26 32 76 50 15
+  $white = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::White)
+  $graphics.FillPath($white, $bubble)
+  $tail = [System.Drawing.Drawing2D.GraphicsPath]::new()
+  $tail.AddPolygon([System.Drawing.PointF[]]@(
+    [System.Drawing.PointF]::new(46, 74), [System.Drawing.PointF]::new(64, 74), [System.Drawing.PointF]::new(40, 99)))
+  $graphics.FillPath($white, $tail)
 
+  # spark (four-point star, bezier curves)
   $spark = [System.Drawing.Drawing2D.GraphicsPath]::new()
-  $sparkPoints = [System.Drawing.PointF[]]@(
-    [System.Drawing.PointF]::new(64, 49), [System.Drawing.PointF]::new(69, 64),
-    [System.Drawing.PointF]::new(84, 69), [System.Drawing.PointF]::new(69, 74),
-    [System.Drawing.PointF]::new(64, 89), [System.Drawing.PointF]::new(59, 74),
-    [System.Drawing.PointF]::new(44, 69), [System.Drawing.PointF]::new(59, 64))
-  $spark.AddPolygon($sparkPoints)
+  $spark.AddBezier(
+    [System.Drawing.PointF]::new(64, 39), [System.Drawing.PointF]::new(66, 51),
+    [System.Drawing.PointF]::new(71, 55), [System.Drawing.PointF]::new(82, 57))
+  $spark.AddBezier(
+    [System.Drawing.PointF]::new(82, 57), [System.Drawing.PointF]::new(71, 59),
+    [System.Drawing.PointF]::new(66, 63), [System.Drawing.PointF]::new(64, 75))
+  $spark.AddBezier(
+    [System.Drawing.PointF]::new(64, 75), [System.Drawing.PointF]::new(62, 63),
+    [System.Drawing.PointF]::new(57, 59), [System.Drawing.PointF]::new(46, 57))
+  $spark.AddBezier(
+    [System.Drawing.PointF]::new(46, 57), [System.Drawing.PointF]::new(57, 55),
+    [System.Drawing.PointF]::new(62, 51), [System.Drawing.PointF]::new(64, 39))
+  $spark.CloseFigure()
   $sparkBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
-    [System.Drawing.Point]::new(48, 48), [System.Drawing.Point]::new(81, 88),
-    [System.Drawing.Color]::FromArgb(255, 198, 247, 255), [System.Drawing.Color]::FromArgb(255, 67, 135, 255))
+    [System.Drawing.Point]::new(46, 39), [System.Drawing.Point]::new(82, 75),
+    [System.Drawing.Color]::FromArgb(255, 96, 165, 250), [System.Drawing.Color]::FromArgb(255, 29, 78, 216))
   $graphics.FillPath($sparkBrush, $spark)
-  $graphics.FillEllipse([System.Drawing.SolidBrush]::new([System.Drawing.Color]::White), 60.2, 65.2, 7.6, 7.6)
 
   $bitmap.Save((Join-Path $dir "icon$size.png"), [System.Drawing.Imaging.ImageFormat]::Png)
-  $graphics.Dispose(); $bitmap.Dispose(); $tile.Dispose(); $window.Dispose(); $spark.Dispose()
-  $tileBrush.Dispose(); $glass.Dispose(); $sparkBrush.Dispose()
+  $graphics.Dispose(); $bitmap.Dispose(); $tile.Dispose(); $bubble.Dispose(); $tail.Dispose(); $spark.Dispose()
+  $tileBrush.Dispose(); $white.Dispose(); $sparkBrush.Dispose()
 }

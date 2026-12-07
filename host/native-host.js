@@ -17,6 +17,55 @@ import {
   secureSocket
 } from "./endpoint.js";
 
+let backendsPromise;
+function backends() {
+  if (!backendsPromise) backendsPromise = import("./backends/index.js");
+  return backendsPromise;
+}
+
+async function handleChatInfo(msg) {
+  try {
+    const backend = await (await backends()).getBackend(msg.backend);
+    const data = await backend.info();
+    writeNativeMessage({ type: "chat_info", requestId: msg.requestId, backend: backend.id, ok: true, data });
+  } catch (error) {
+    writeNativeMessage({ type: "chat_info", requestId: msg.requestId, ok: false, error: String(error.message || error) });
+  }
+}
+
+async function handleChatSend(msg) {
+  try {
+    const backend = await (await backends()).getBackend(msg.backend);
+    await backend.send(msg, writeNativeMessage);
+  } catch (error) {
+    writeNativeMessage({
+      type: "chat_error",
+      requestId: msg.requestId,
+      sessionID: msg.sessionID,
+      error: String(error.message || error)
+    });
+  }
+}
+
+async function handleChatModel(msg) {
+  try {
+    const backend = await (await backends()).getBackend(msg.backend);
+    const model = await backend.setModel(msg);
+    writeNativeMessage({ type: "chat_model", requestId: msg.requestId, ok: true, sessionID: msg.sessionID, model });
+  } catch (error) {
+    writeNativeMessage({ type: "chat_model", requestId: msg.requestId, ok: false, sessionID: msg.sessionID, error: String(error.message || error) });
+  }
+}
+
+async function handleChatCancel(msg) {
+  try {
+    const backend = await (await backends()).getBackend(msg.backend);
+    await backend.cancel(msg);
+  } catch (error) {
+    writeNativeMessage({ type: "chat_error", requestId: msg.requestId, sessionID: msg.sessionID, error: String(error.message || error) });
+  }
+}
+
 // --- Native messaging protocol (Chrome <-> this process) ---
 
 function readNativeMessage(buffer) {
@@ -417,6 +466,10 @@ process.stdin.on("data", (chunk) => {
   stdinBuffer = remainder;
 
   for (const msg of messages) {
+    if (msg?.type === "chat_info") { void handleChatInfo(msg); continue; }
+    if (msg?.type === "chat_send") { void handleChatSend(msg); continue; }
+    if (msg?.type === "chat_model") { void handleChatModel(msg); continue; }
+    if (msg?.type === "chat_cancel") { void handleChatCancel(msg); continue; }
     // Handle recording saves locally (write to disk + reply); don't forward.
     if (msg && msg.type === "save_recording") {
       handleSaveRecording(msg);

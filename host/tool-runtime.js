@@ -20,6 +20,7 @@ import net from "node:net";
 
 import { getPipePath } from "./endpoint.js";
 import { noteActivity } from "./parent-watch.js";
+import { visionBlocked } from "./model-caps.js";
 import { resolveToolCall } from "./tool-definitions.js";
 
 const PIPE_PATH = getPipePath();
@@ -330,6 +331,11 @@ export async function callTool(toolName, args) {
   try {
     const coerced = coerceArgs(args ?? {});
     const request = resolveToolCall(toolName, coerced);
+    if (request.name === "computer" && ["screenshot", "zoom"].includes(request.args?.action) && visionBlocked()) {
+      return textResult(
+        "Bu model görsel giriş (vision) desteklemiyor. Ekran görüntüsü yerine read_page, find veya javascript_tool araçlarını kullan."
+      );
+    }
     const timeoutMs = request.name === "auto_advance" ? 310_000 : REQUEST_TIMEOUT_MS;
     const result = await sendToExtension(request.name, request.args, timeoutMs);
     if (typeof result === "string") return textResult(result);

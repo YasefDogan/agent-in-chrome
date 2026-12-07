@@ -24,7 +24,7 @@ function mkChrome(state) {
   };
 }
 
-const state = { tabs:[{id:100,windowId:7,active:true,groupId:55}], groupId:55, curWin:1, focusedWin:1, local:{}, session:{} };
+const state = { tabs:[{id:100,windowId:7,active:true,groupId:55,url:"https://example.com"}], groupId:55, curWin:1, focusedWin:1, local:{}, session:{} };
 globalThis.chrome = mkChrome(state);
 
 // deps the handlers close over
@@ -49,7 +49,8 @@ const src = [
   ...["tabs_create_mcp","set_tab_focus","get_config","set_config"].map(
     (m) => `const H_${m} = { ${extractMethod(m)} };`),
   extractFunction("effectiveConfig"),
-  extractFunction("writeConfig")
+  extractFunction("writeConfig"),
+  extractFunction("notInGroup")
 ].join("\n\n");
 const mk = new Function("chrome","tabGroupId","tabGroupTabs","isInGroup","ensureTabGroup","formatTabContext",
   "CONFIG_KEY","TAB_CONFIG_KEY","CONFIG_SCHEMA","configState","configHydrated","humanSession","humanSessionSeed","human",
@@ -83,7 +84,7 @@ ok(/front/.test(r2.content[0].text), `result mentions raising the window: "${r2.
 
 console.log("== #35: refuses tabs outside the MCP group ==");
 const r3 = await H.H_set_tab_focus.set_tab_focus({tabId:4242});
-ok(/not in the MCP group/.test(r3.content[0].text), "out-of-group tab rejected");
+ok(/outside the agent's tab group/.test(r3.content[0].text), "out-of-group tab rejected");
 
 console.log("== config: default vs per-tab layering ==");
 ok(H.effectiveConfig(100).humanize===false, "default humanize is false (opt-in)");
