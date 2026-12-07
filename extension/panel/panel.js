@@ -16,8 +16,10 @@ const modelDot = $("modelDot");
 const modelPanel = $("modelPanel");
 const modelPanelBackdrop = $("modelPanelBackdrop");
 const modelList = $("modelList");
-const effortSection = $("effortSection");
+const effortStep = $("effortStep");
 const effortList = $("effortList");
+const modelPanelTitle = $("modelPanelTitle");
+const modelStepBack = $("modelStepBack");
 const promptInput = $("prompt");
 const sendButton = $("sendButton");
 const stopButton = $("stopButton");
@@ -28,6 +30,28 @@ const emptyState = $("emptyState");
 let state = { chats: [], activeId: null };
 let models = [];
 let activeTurn = null;
+let drawerStep = "model";
+let modelDirty = false;
+
+// Her backend'in panelde görünen adı ve model düğmesindeki nokta rengi.
+const BACKEND_LABELS = { opencode: "OpenCode", claude: "Claude Code", codex: "Codex", agy: "Antigravity" };
+const BACKEND_COLORS = { opencode: "#6c63ff", claude: "#d97757", codex: "#10a37f", agy: "#4285f4" };
+
+function backendLabel(id) {
+  return BACKEND_LABELS[id] || id;
+}
+
+function shortModelLabel(model) {
+  return model ? String(model.label || model.id).split(" (")[0] : "";
+}
+
+function modelLine(chat) {
+  const backend = backendLabel(chat?.backend || "opencode");
+  if (!chat?.model) return `${backend} · model seçilmedi`;
+  const parts = [backend, shortModelLabel(chat.model)];
+  if (chat.variant) parts.push(chat.variant);
+  return parts.join(" · ");
+}
 
 function makeId() {
   return crypto.randomUUID();
@@ -161,19 +185,17 @@ function modelKey(model) {
 function renderModelButton() {
   const chat = activeChat();
   const backend = chat?.backend || "opencode";
-  let text = "Model";
-  let dot = null;
-  if (backend === "opencode" && chat?.model) {
-    text = chat.model.label.split(" (")[0] + (chat.variant ? ` · ${chat.variant}` : "");
+  let text = backendLabel(backend);
+  let dot = BACKEND_COLORS[backend] || null;
+  if (chat?.model) {
+    text = shortModelLabel(chat.model) + (chat.variant ? ` · ${chat.variant}` : "");
     dot = providerColor(chat.model.providerID || "");
-  } else if (backend === "claude") {
-    text = "Claude";
-    dot = PROVIDER_COLORS.anthropic;
   }
   modelButtonText.textContent = text;
   modelDot.hidden = !dot;
   if (dot) modelDot.style.background = dot;
-  modelButton.disabled = !!activeTurn || backend !== "opencode";
+  // Dört backend'in de model listesi var; düğme yalnızca yanıt sürerken kapalı.
+  modelButton.disabled = !!activeTurn;
 }
 
 const PROVIDER_COLORS = {
@@ -253,6 +275,19 @@ function modelGroupTitle(text) {
 
 function renderModelPanel() {
   const chat = activeChat();
+  const onEffort = drawerStep === "effort";
+  modelStepBack.hidden = !onEffort;
+  modelList.hidden = onEffort;
+  effortStep.hidden = !onEffort;
+  modelPanelTitle.textContent = onEffort
+    ? `Efor · ${shortModelLabel(chat?.model)}`
+    : "Model";
+  if (onEffort) renderEffortList();
+  else renderModelList();
+}
+
+function renderModelList() {
+  const chat = activeChat();
   modelList.replaceChildren();
   const favKeys = new Set(state.favoriteModels || []);
   const favorites = [...favKeys].map((key) => models.find((item) => item.key === key)).filter(Boolean);
@@ -278,6 +313,10 @@ function renderModelPanel() {
     modelList.append(modelGroupTitle(providerLabel(provider)));
     for (const item of items) modelList.append(modelOption(item, chat));
   }
+}
+
+function renderEffortList() {
+  const chat = activeChat();
   const variants = Array.isArray(chat?.model?.variants) ? chat.model.variants : [];
   effortList.replaceChildren();
   const options = [{ value: "", label: "Otomatik" }, ...variants.map((variant) => ({ value: variant, label: variant }))];
@@ -289,10 +328,10 @@ function renderModelPanel() {
     button.addEventListener("click", () => selectVariant(option.value));
     effortList.append(button);
   }
-  effortSection.hidden = variants.length === 0 || (chat?.backend || "opencode") !== "opencode";
 }
 
 function openModelPanel() {
+  drawerStep = "model";
   renderModelPanel();
   modelPanel.hidden = false;
   modelPanelBackdrop.hidden = false;
@@ -303,42 +342,53 @@ function closeModelPanel() {
   modelPanel.classList.remove("open");
   modelPanelBackdrop.hidden = true;
   setTimeout(() => { if (!modelPanel.classList.contains("open")) modelPanel.hidden = true; }, 200);
+  // Model listesinde seçim yapılmış ama çekmecede kapatıldıysa backend'i
+  // güncel model/eforla haber ver (efor adımında kapatma da buradan geçer).
+  if (modelDirty) {
+    modelDirty = false;
+    void pushModelToBackend();
+  }
 }
 
 async function selectModel(item) {
   const chat = activeChat();
-  if (!chat || chat.backend !== "opencode" || activeTurn) return;
+  if (!chat || activeTurn) return;
   chat.model = item.value;
-  chat.variant = null;
+  const variants = Array.isArray(item.value.variants) ? item.value.variants : [];
+  if (chat.variant && !variants.includes(chat.variant)) chat.variant = null;
   chat.updatedAt = Date.now();
+  modelDirty = true;
   await save();
   render();
-  $("modelLabel").textContent = `OpenCode · ${item.label}`;
-  if (chat.sessionID) {
-    const response = await chrome.runtime.sendMessage({
-      type: "panel:chat-model", sessionID: chat.sessionID, model: chat.model, backend: chat.backend
-    });
-    if (!response?.ok) status(response?.error || "Model değiştirilemedi", true);
+  if (variants.length) {
+    // Model → efor adımı: çekmece model listesinden efor listesine geçer.
+    drawerStep = "effort";
+    renderModelPanel();
+  } else {
+    closeModelPanel();
   }
 }
 
 async function selectVariant(value) {
   const chat = activeChat();
-  if (!chat || chat.backend !== "opencode" || activeTurn) return;
+  if (!chat || activeTurn) return;
   chat.variant = value || null;
   chat.updatedAt = Date.now();
   await save();
   render();
   closeModelPanel();
-  if (chat.sessionID && chat.model) {
-    const response = await chrome.runtime.sendMessage({
-      type: "panel:chat-model",
-      sessionID: chat.sessionID,
-      model: { ...chat.model, variant: chat.variant || undefined },
-      backend: chat.backend
-    });
-    if (!response?.ok) status(response?.error || "Efor değiştirilemedi", true);
-  }
+}
+
+async function pushModelToBackend() {
+  const chat = activeChat();
+  if (!chat?.sessionID || !chat.model || activeTurn) return;
+  const response = await chrome.runtime.sendMessage({
+    type: "panel:chat-model",
+    sessionID: chat.sessionID,
+    model: { ...chat.model, variant: chat.variant || undefined },
+    backend: chat.backend
+  });
+  if (!response?.ok) status(response?.error || "Model değiştirilemedi", true);
 }
 
 function addChat() {
@@ -361,8 +411,9 @@ function renderModels(data, backend = "opencode") {
   const selected = data?.defaultModel && models.find((item) => item.key === modelKey(data.defaultModel));
   if (chat && !chat.model && selected) chat.model = selected.value;
   const shown = (chat?.model && models.find((item) => item.key === modelKey(chat.model))) || selected;
-  if (backend !== "opencode") $("modelLabel").textContent = `${backend === "claude" ? "Claude Code" : backend} · model seçimi yok`;
-  else $("modelLabel").textContent = shown ? `OpenCode · ${shown.label}` : models.length ? "OpenCode · model seçilmedi" : "OpenCode modeli bulunamadı";
+  $("modelLabel").textContent = shown
+    ? modelLine({ ...chat, backend, model: shown.value, variant: chat?.variant || shown.value.variant || null })
+    : models.length ? modelLine(chat || { backend }) : `${backendLabel(backend)} modeli bulunamadı`;
   render();
 }
 
@@ -376,7 +427,7 @@ function applyChatEvent(message) {
     if (message.ok === false) status(message.error || "Motor bağlanamadı", true);
     else {
       renderModels(message.data, message.backend || "opencode");
-      status(`${message.backend === "claude" ? "Claude Code" : "OpenCode"} hazır`);
+      status(`${backendLabel(message.backend || "opencode")} hazır`);
     }
     return;
   }
@@ -484,7 +535,7 @@ async function load() {
   else if (!activeChat()) state.activeId = state.chats.at(-1).id;
   render();
   const backend = activeChat()?.backend || "opencode";
-  status(backend === "claude" ? "Claude Code bağlantısı kontrol ediliyor" : "OpenCode bağlantısı kontrol ediliyor");
+  status(`${backendLabel(backend)} bağlantısı kontrol ediliyor`);
   const requestId = makeId();
   const response = await chrome.runtime.sendMessage({ type: "panel:chat-info", requestId, backend });
   if (!response?.ok) status(response?.error || "Sohbet motoru bağlanamadı", true);
@@ -515,12 +566,12 @@ async function sendMessage(event) {
   activeTurn = { requestId, chatId: chat.id, replyId: reply.id, sessionID: chat.sessionID };
   chat.updatedAt = Date.now();
   // Only models actually used in a sent message count as "recently used".
-  if (chat.backend !== "claude" && chat.model) {
+  if (chat.model) {
     const key = modelKey(chat.model);
     state.recentModels = [key, ...(state.recentModels || []).filter((item) => item !== key)].slice(0, MAX_RECENT_MODELS);
   }
   promptInput.value = "";
-  sendStatus.textContent = chat.backend === "claude" ? "Claude Code yanıtlıyor" : "OpenCode yanıtlıyor";
+  sendStatus.textContent = `${backendLabel(chat.backend)} yanıtlıyor`;
   render();
   await save();
 
@@ -567,18 +618,27 @@ document.addEventListener("keydown", (event) => {
 modelButton.addEventListener("click", () => (modelPanel.hidden ? openModelPanel() : closeModelPanel()));
 $("modelPanelClose").addEventListener("click", closeModelPanel);
 modelPanelBackdrop.addEventListener("click", closeModelPanel);
+modelStepBack.addEventListener("click", () => {
+  drawerStep = "model";
+  renderModelPanel();
+});
 engineSelect.addEventListener("change", async () => {
   const chat = activeChat();
   if (!chat) return;
   chat.backend = engineSelect.value;
   chat.sessionID = null;
+  // The new backend has its own default model; drop the old backend's pick so
+  // chat_info's defaultModel applies cleanly.
+  chat.model = null;
+  chat.variant = null;
+  modelDirty = false;
   await save();
   // Update the footer immediately; the refreshed list only arrives with the
   // chat_info reply, and the old backend's models must not linger until then.
   models = [];
   render();
-  $("modelLabel").textContent = chat.backend === "claude" ? "Claude Code · model seçimi yok" : "OpenCode bağlanıyor";
-  status(`${chat.backend === "claude" ? "Claude Code" : "OpenCode"} bağlantısı kontrol ediliyor`);
+  $("modelLabel").textContent = `${backendLabel(chat.backend)} bağlanıyor`;
+  status(`${backendLabel(chat.backend)} bağlantısı kontrol ediliyor`);
   const response = await chrome.runtime.sendMessage({ type: "panel:chat-info", requestId: makeId(), backend: chat.backend });
   if (!response?.ok) {
     models = [];

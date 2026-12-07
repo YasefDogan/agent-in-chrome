@@ -35,14 +35,12 @@ function modelRef(model, available) {
   return { id: found.id, providerID: found.providerID, variant };
 }
 
-export async function chatInfo() {
-  const client = await getClient();
-  const [listed, current] = await Promise.all([
-    client.model.list({}),
-    client.model.default({})
-  ]);
-  const models = (listed.data || [])
-    .filter((model) => model.enabled && (!model.type || model.type === "chat"))
+// Saf liste seçici: fixture testleri doğrudan çağırır (ağ gerekmez).
+export function pickModels(listed) {
+  return (listed.data || [])
+    // GitHub Copilot üyelikleri yalnızca "Auto" modunu destekliyor;
+    // katalogda başka copilot modeli çıkarsa bile panelde gösterme.
+    .filter((model) => model.enabled && (!model.type || model.type === "chat") && (model.providerID !== "github-copilot" || model.id === "auto"))
     .map((model) => ({
       id: model.id,
       providerID: model.providerID,
@@ -50,6 +48,15 @@ export async function chatInfo() {
       variants: Array.isArray(model.variants) ? model.variants.map((variant) => variant.id) : [],
       vision: Array.isArray(model.capabilities?.input) ? model.capabilities.input.includes("image") : undefined
     }));
+}
+
+export async function chatInfo() {
+  const client = await getClient();
+  const [listed, current] = await Promise.all([
+    client.model.list({}),
+    client.model.default({})
+  ]);
+  const models = pickModels(listed);
   const defaultModel = current.data && {
     id: current.data.id,
     providerID: current.data.providerID,

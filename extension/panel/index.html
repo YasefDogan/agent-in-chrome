@@ -27,6 +27,8 @@
       <select id="engineSelect" aria-label="Motor seç" title="Sohbet motoru">
         <option value="opencode">OpenCode</option>
         <option value="claude">Claude Code</option>
+        <option value="codex">Codex</option>
+        <option value="agy">Antigravity</option>
       </select>
     </div>
 
@@ -91,13 +93,16 @@
     <div id="modelPanelBackdrop" class="panel-backdrop" hidden></div>
     <aside id="modelPanel" class="model-panel" aria-label="Model seçimi" hidden>
       <div class="model-panel-head">
-        <strong>Model</strong>
+        <button id="modelStepBack" class="icon-button step-back" type="button" title="Geri" aria-label="Geri" hidden>
+          <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M10 3 5 8l5 5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+        </button>
+        <strong id="modelPanelTitle">Model</strong>
         <button id="modelPanelClose" class="icon-button" type="button" title="Kapat" aria-label="Kapat">
           <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="m4 4 8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         </button>
       </div>
       <div id="modelList" class="model-list"></div>
-      <div id="effortSection" class="effort-section" hidden>
+      <div id="effortStep" class="effort-step" hidden>
         <p class="effort-title">Efor</p>
         <div id="effortList" class="effort-list"></div>
       </div>
