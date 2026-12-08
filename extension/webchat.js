@@ -5,15 +5,34 @@
 
 import {
   SITES, isWebBackend, nextDelta, turnState, sleep,
-  POLL_MS, READY_TIMEOUT_MS
+  POLL_MS, READY_TIMEOUT_MS, MAX_WAIT_MS, STABLE_POLLS,
+  MAX_REACT_STEPS, parseToolCall, buildReactPrompt, buildResultMessage, truncate
 } from "./webchat-core.js";
 
 const STORE_KEY = "webchat_tabs";
-// Süren turlar: requestId -> { tabId, backend, aborted }
+// Süren turlar: requestId -> { tabId, backend, targetTabId, aborted }
 const turns = new Map();
 
+// --- ReAct çalıştırıcıları --------------------------------------------------
+// background.js, content script/CDP kapaklarını (dom_al/tikla/yaz) buraya
+// kaydeder. webchat.js background.js'i import EDEMEZ (döngüsel bağımlılık),
+// bu yüzden enjeksiyon ters yönde yapılır.
+let reactExecutors = null;
+export function setReactExecutors(executors) {
+  reactExecutors = executors;
+}
+
+// ReAct turunun sürdüğü sekmeler (Gemini sekmesi + hedef sekme). background.js
+// isInGroup() bu Set'teki sekmelere MCP araçlarına erişim izni verir: tur
+// sekmeleri MCP grubu DIŞINDA olduğundan aksi halde tüm sayfa araçları
+// "not in MCP group" hatası dönerdi (PLAN.md adım 4).
+export const reactDrivenTabs = new Set();
+
+// Tur olaylarını panel'e (ve dinleyicilere) yayınlar. Gözlemci hatası sohbet
+// akışını asla bozmaz.
 function notify(type, data) {
-  chrome.runtime.sendMessage({ type: `panel:${type}`, ...data }).catch(() => {});
+  const msg = { type: `panel:${type}`, ...data };
+  chrome.runtime.sendMessage(msg).catch(() => {});
 }
 
 // --- Kalıcı sekme haritası (chrome.storage.local) --------------------------
@@ -82,11 +101,19 @@ function webProbe(sels) {
     inputReady: !!input,
     responseCount: uniq.length,
     fullText: last ? String(last.innerText || "").trim() : "",
-    stopVisible: !!(stop && stop.offsetParent !== null)
+    stopVisible: !!(stop && stop.offsetParent !== null),
+    // Yanıt DOM'u hâlâ "yazıyor" mu? (akış donmasını ayırt etmek için)
+    busy: !!(last && last.querySelector('[aria-busy="true"]'))
   };
 }
 
-function webInsertAndSend(text, sels) {
+// Sayfa tarafı SENKRON parçalar: bekleme YOK. Arka plan sekmelerinde sayfa
+// zamanlayıcıları kısılır/donar; bu yüzden tüm bekleme SW tarafında yapılır.
+// Besteciye odaklanır ve önceki içeriği temizler. Yazma işi CDP ile yapılır
+// (aşağıdaki webInsert yalnızca yedek): execCommand ile çok satırlı metin
+// girişinde Gemini yalnızca İLK satırı gönderiyor — CDP Input.insertText ise
+// gerçek klavye girişi sayılıp metnin tamamını gönderiyor.
+function webFocusComposer(sels) {
   const pick = (list) => {
     for (const sel of list || []) {
       try { const el = document.querySelector(sel); if (el) return el; } catch { /* geçersiz */ }
@@ -94,14 +121,49 @@ function webInsertAndSend(text, sels) {
     return null;
   };
   const input = pick(sels.input);
-  if (!input) return { inserted: false, sent: false };
+  if (!input) return { ok: false, hasSend: !!pick(sels.sendButton) };
   input.focus();
   const selection = window.getSelection();
   const range = document.createRange();
   range.selectNodeContents(input);
-  range.collapse(false); // imleç sona
   selection.removeAllRanges();
   selection.addRange(range);
+  try { document.execCommand("delete"); } catch { /* yoksay */ }
+  const range2 = document.createRange();
+  range2.selectNodeContents(input);
+  range2.collapse(false); // imleç sona
+  selection.removeAllRanges();
+  selection.addRange(range2);
+  const send = pick(sels.sendButton);
+  return {
+    ok: true,
+    hasSend: !!send,
+    sendEnabled: send ? !(send.disabled === true || send.getAttribute("aria-disabled") === "true") : false
+  };
+}
+
+function webInsert(text, sels) {
+  const pick = (list) => {
+    for (const sel of list || []) {
+      try { const el = document.querySelector(sel); if (el) return el; } catch { /* geçersiz */ }
+    }
+    return null;
+  };
+  const input = pick(sels.input);
+  if (!input) return { inserted: false, hasSend: false, sendEnabled: false };
+  input.focus();
+  const selection = window.getSelection();
+  const range = document.createRange();
+  range.selectNodeContents(input);
+  selection.removeAllRanges();
+  selection.addRange(range);
+  // Önceki denemeden kalan metin varsa temizle (üst üste yazılmasın).
+  try { document.execCommand("delete"); } catch { /* yoksay */ }
+  const range2 = document.createRange();
+  range2.selectNodeContents(input);
+  range2.collapse(false); // imleç sona
+  selection.removeAllRanges();
+  selection.addRange(range2);
   let inserted = false;
   try { inserted = document.execCommand("insertText", false, text); } catch { /* yoksay */ }
   if (!inserted && input.isContentEditable) {
@@ -111,11 +173,139 @@ function webInsertAndSend(text, sels) {
     inserted = true;
   }
   const send = pick(sels.sendButton);
-  if (send && !send.disabled) { send.click(); return { inserted, sent: true }; }
-  // Gönder düğmesi yoksa Enter olayı.
+  return {
+    inserted,
+    hasSend: !!send,
+    sendEnabled: send ? !(send.disabled === true || send.getAttribute("aria-disabled") === "true") : false
+  };
+}
+
+// Besteci uzunluğu + gönder düğmesi durumu (senkron).
+// sendIsStop: gönder öğesi akış sırasında "durdur" kontrolüne dönüşür; o hâlde
+// tıklamak yanıtı keser. Bu yüzden bu bayrak tıklama kararında kullanılır.
+function webComposer(sels) {
+  const pick = (list) => {
+    for (const sel of list || []) {
+      try { const el = document.querySelector(sel); if (el) return el; } catch { /* geçersiz */ }
+    }
+    return null;
+  };
+  const looksStop = (el) => {
+    if (!el) return false;
+    const label = `${el.getAttribute("aria-label") || ""} ${el.getAttribute("title") || ""} ${el.className || ""}`;
+    if (/durdur|stop|cancel|iptal/i.test(label)) return true;
+    const icon = el.querySelector ? el.querySelector("mat-icon, [data-mat-icon-name]") : null;
+    const iconName = icon ? `${icon.getAttribute("data-mat-icon-name") || ""} ${icon.className || ""} ${icon.textContent || ""}` : "";
+    return /stop/i.test(iconName);
+  };
+  const input = pick(sels.input);
+  const send = pick(sels.sendButton);
+  const stop = pick(sels.stopButton);
+  return {
+    len: input ? String(input.innerText || "").trim().length : -1,
+    hasSend: !!send,
+    sendEnabled: send ? !(send.disabled === true || send.getAttribute("aria-disabled") === "true") : false,
+    sendIsStop: looksStop(send),
+    stopVisible: !!(stop && stop.offsetParent !== null)
+  };
+}
+
+function webClickSend(sels) {
+  for (const sel of sels.sendButton || []) {
+    try {
+      const send = document.querySelector(sel);
+      if (!send) continue;
+      // Durdur kontrolüne dönüşmüşse ASLA tıklama (yanıtı keser).
+      const label = `${send.getAttribute("aria-label") || ""} ${send.getAttribute("title") || ""} ${send.className || ""}`;
+      if (/durdur|stop|cancel|iptal/i.test(label)) return false;
+      const icon = send.querySelector ? send.querySelector("mat-icon, [data-mat-icon-name]") : null;
+      const iconName = icon ? `${icon.getAttribute("data-mat-icon-name") || ""} ${icon.className || ""} ${icon.textContent || ""}` : "";
+      if (/stop/i.test(iconName)) return false;
+      // Bazı özel öğeler yalnız gerçek işaretçi dizisine tepki verir.
+      for (const type of ["pointerdown", "mousedown", "pointerup", "mouseup"]) {
+        try { send.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, view: window })); } catch { /* yoksay */ }
+      }
+      send.click();
+      return true;
+    } catch { /* geçersiz */ }
+  }
+  return false;
+}
+
+function webPressEnter(sels) {
+  const pick = (list) => {
+    for (const sel of list || []) {
+      try { const el = document.querySelector(sel); if (el) return el; } catch { /* geçersiz */ }
+    }
+    return null;
+  };
+  const input = pick(sels.input);
+  if (!input) return false;
   input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", bubbles: true, cancelable: true }));
   input.dispatchEvent(new KeyboardEvent("keyup", { key: "Enter", code: "Enter", bubbles: true }));
-  return { inserted, sent: true };
+  return true;
+}
+
+// SW tarafı: yaz → düğme etkinleşmesini bekle (≤4 sn) → tıkla → besteci
+// boşalmasını doğrula (≤6 sn) → olmadıysa Enter yedeği (≤5 sn).
+// Güvenlik: yanıt akışı sürerken (durdur görünür) veya gönder kontrolü
+// durdur'a dönüşmüşse TIKLANMAZ; aksi halde yanıt ortadan kesilirdi.
+async function insertAndSend(tabId, text, sels) {
+  // Süren akış varsa bitmesini bekle (en çok 30 sn).
+  const streamDeadline = Date.now() + 30000;
+  for (;;) {
+    const st = await evalInTab(tabId, webComposer, [sels]).catch(() => null);
+    if (!st || !st.stopVisible) break;
+    if (Date.now() >= streamDeadline) return { inserted: false, sent: false };
+    await sleep(POLL_MS);
+  }
+
+  // Besteciyi hazırla (odak + temizle), sonra metni CDP ile gerçek giriş gibi
+  // yaz. CDP yoksa sayfa içi execCommand yedeğine düşülür.
+  const focus = await evalInTab(tabId, webFocusComposer, [sels]).catch(() => null);
+  if (!focus?.ok) return { inserted: false, sent: false };
+  let ins = null;
+  let wrote = false;
+  if (typeof reactExecutors?.insertText === "function") {
+    wrote = await reactExecutors.insertText(tabId, text).then(() => true).catch(() => false);
+  }
+  if (wrote) {
+    // Yazının gerçekten tamamı girdi mi? (kısa kalırsa execCommand yedeği)
+    const st = await evalInTab(tabId, webComposer, [sels]).catch(() => null);
+    const want = String(text).length;
+    ins = { inserted: !!st && st.len >= Math.min(want, 40), hasSend: !!focus.hasSend };
+  }
+  if (!ins?.inserted) {
+    ins = await evalInTab(tabId, webInsert, [text, sels]).catch(() => null);
+  }
+  if (!ins?.inserted) return { inserted: false, sent: false };
+  if (ins.hasSend) {
+    const deadline = Date.now() + 4000;
+    for (;;) {
+      const st = await evalInTab(tabId, webComposer, [sels]).catch(() => null);
+      if (st && st.sendEnabled && !st.sendIsStop && !st.stopVisible) break;
+      if (Date.now() >= deadline) break;
+      await sleep(POLL_MS);
+    }
+    const st = await evalInTab(tabId, webComposer, [sels]).catch(() => null);
+    if (st && !st.sendIsStop && !st.stopVisible) {
+      const clicked = await evalInTab(tabId, webClickSend, [sels]).catch(() => null);
+      if (clicked && (await composerEmpty(tabId, sels, 6000))) return { inserted: true, sent: true };
+    }
+    // Tıklama işe yaramadı; Enter yedeğine düş.
+  }
+  await evalInTab(tabId, webPressEnter, [sels]).catch(() => null);
+  return { inserted: true, sent: await composerEmpty(tabId, sels, 5000) };
+}
+
+async function composerEmpty(tabId, sels, ms) {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    const st = await evalInTab(tabId, webComposer, [sels]).catch(() => null);
+    if (st && st.len <= 0) return true;
+    await sleep(300);
+  }
+  return false;
 }
 
 function webClickStop(sels) {
@@ -154,6 +344,16 @@ async function runTurn(msg) {
   try {
     const tabId = await ensureTab(backend, convKey);
     turn.tabId = tabId;
+    // Arka plandaki sekmede akış animasyonu donar; tur boyunca görünür tut.
+    const ownTab = await chrome.tabs.get(tabId).catch(() => null);
+    let prevActive = null;
+    if (ownTab?.windowId !== undefined) {
+      const actives = await chrome.tabs.query({ windowId: ownTab.windowId, active: true }).catch(() => []);
+      prevActive = Array.isArray(actives) ? actives.find((t) => t.id !== tabId) || null : null;
+    }
+    turn.prevActiveTabId = prevActive?.id ?? null;
+    // Sayfaya "odaktasın/görünürsün" emüle edilir: akış arka planda da sürer.
+    await reactExecutors?.wake?.(tabId).catch(() => {});
     await rememberTab(backend, convKey, tabId);
     notify("chat_session", { requestId, sessionID: String(tabId), backend });
 
@@ -167,11 +367,13 @@ async function runTurn(msg) {
     // Yaz + gönder; site kabul etmezse bir kez daha dene.
     let sendRes = null;
     for (let attempt = 0; attempt < 2; attempt++) {
-      sendRes = await evalInTab(tabId, webInsertAndSend, [text, site]).catch(() => null);
+      sendRes = await insertAndSend(tabId, text, site);
       if (sendRes?.sent) break;
+      if (sendRes?.inserted) break; // çift gönderimi önle (akışı kesmesin)
       await sleep(1500);
     }
-    if (!sendRes?.sent) throw new Error(`${site.name} mesaj kutusu bulunamadı.`);
+    if (!sendRes) throw new Error(`${site.name} mesaj kutusu bulunamadı.`);
+    if (!sendRes.sent) throw new Error(`${site.name} mesaj gönderilemedi (gönder düğmesi/Enter çalışmadı).`);
 
     // Akış: durdur düğmesi kaybolup metin kararlı hale gelene kadar yokla.
     const startedAt = Date.now();
@@ -234,6 +436,283 @@ async function runTurn(msg) {
       error: String(error?.message || error)
     });
   } finally {
+    const back = turn.prevActiveTabId;
+    if (Number.isInteger(back) && back !== turn.tabId) {
+      await chrome.tabs.update(back, { active: true }).catch(() => {});
+    }
+    turns.delete(requestId);
+  }
+}
+
+// --- Gemini Mod 2 (ReAct) tur döngüsü ---------------------------------------
+
+// Hedef sekmenin sayfa bağlamını okur (başlık/URL/metin). 8 sn zaman aşımı:
+// bağlam okunamazsa tur yine de hedefin prompt'u ile başlar.
+async function getPageContext(tabId) {
+  const send = async () => chrome.tabs.sendMessage(tabId, { type: "getPageText" });
+  let response;
+  try {
+    response = await Promise.race([
+      send(),
+      sleep(8000).then(() => { throw new Error("zaman aşımı"); })
+    ]);
+  } catch {
+    // Content script enjekte edilmemiş olabilir; dene ve tekrar bak.
+    try {
+      await chrome.scripting.executeScript({ target: { tabId }, files: ["content.js"] });
+      response = await Promise.race([
+        send(),
+        sleep(8000).then(() => { throw new Error("zaman aşımı"); })
+      ]);
+    } catch { return null; }
+  }
+  if (!response?.result) return null;
+  let page;
+  try { page = JSON.parse(response.result); }
+  catch { page = { text: response.result }; }
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  return {
+    title: String(page.title || tab?.title || "").slice(0, 240),
+    url: String(page.url || tab?.url || "").slice(0, 2048),
+    text: truncate(String(page.text || ""), 2000)
+  };
+}
+
+// dom_al çıktısını modele verilen kompakt listeye çevirir.
+function formatElements(elements) {
+  if (!Array.isArray(elements) || !elements.length) return "Sayfada etkileşimli öğe bulunamadı.";
+  return elements
+    .slice(0, 60)
+    .map((el) => `[${el.index}] ${el.role} "${el.name || ""}" (ref: ${el.ref})`)
+    .join("\n");
+}
+
+// Metni site kutusuna yazıp gönderir; yeni yanıt oluşup metin kararlı hale
+// gelene kadar yoklar. İptal edilirse null döner (çağıran chat_done yayınlar).
+// matcher verilirse, akış sürerken bile matcher'ı sağlayan metin görülür
+// görülmez döner (Gemini parça aralarında 2 sn'den fazla duraklayabiliyor;
+// "kararlı" sinyali tek başına yanıtı ortadan kesebiliyor).
+async function sendAndWait(tabId, site, text, turn, matcher) {
+  const before = (await evalInTab(tabId, webProbe, [site]).catch(() => null)) || { responseCount: 0 };
+  let sendRes = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (turn.aborted) return null;
+    sendRes = await insertAndSend(tabId, text, site);
+    // Yalnız hiç yazılamadıysa tekrar dene: gönderildiği hâlde "sent:false"
+    // dönen bir denemede yeniden göndermek akışı kesebilir/çift mesaj atar.
+    if (sendRes?.sent) break;
+    if (sendRes?.inserted) break;
+    await sleep(1500);
+  }
+  if (!sendRes) throw new Error(`${site.name} mesaj kutusu bulunamadı.`);
+  if (!sendRes.sent) throw new Error(`${site.name} mesaj gönderilemedi (gönder düğmesi/Enter çalışmadı).`);
+
+  const startedAt = Date.now();
+  let stableCount = 0;
+  let lastFull = null;
+  let lastKick = 0;
+  for (;;) {
+    if (turn.aborted) {
+      await evalInTab(tabId, webClickStop, [site]).catch(() => null);
+      return null;
+    }
+    if (Date.now() - startedAt > MAX_WAIT_MS) {
+      throw new Error(`${site.name} yanıt vermedi (zaman aşımı).`);
+    }
+    await sleep(POLL_MS);
+    let probe;
+    try { probe = await evalInTab(tabId, webProbe, [site]); }
+    catch { throw new Error("Web sekmesi kapandı veya erişilemiyor."); }
+    if (!probe) continue;
+    // Yeni yanıtın oluştuğu (sayacın arttığı), akışın bittiği (stop gizli) ve
+    // metnin kararlılaştığı beklenir; aksi halde önceki adımın yanıtı okunurdu.
+    const grew = probe.responseCount > before.responseCount;
+    const full = probe.fullText || "";
+    stableCount = full === lastFull ? stableCount + 1 : 0;
+    lastFull = full;
+    // Donma kurtarma: metin ilerlemiyor ama yanıt hâlâ "işleniyor" görünüyorsa
+    // sekme görünürlüğü kaybolmuştur; pencereyi öne al (akış kaldığı yerden sürer).
+    if (grew && probe.busy && stableCount >= 2 && Date.now() - lastKick > 2500) {
+      lastKick = Date.now();
+      await reactExecutors?.wake?.(tabId).catch(() => {});
+    }
+    // Matcher: yanıt henüz akarken bile geçerli JSON görüldüyse hemen dön.
+    if (grew && full && typeof matcher === "function") {
+      try { if (matcher(full)) return full; } catch { /* yoksay */ }
+    }
+    // Kararlılık eşiği matcher'lı yolda daha yüksek (erken kesmeyi önler).
+    const need = typeof matcher === "function" ? STABLE_POLLS + 2 : STABLE_POLLS;
+    // Hâlâ işleniyor görünüyorsa "kararlı" sayma: donmuş yarım metni tam sanma.
+    if (grew && !probe.stopVisible && !probe.busy && stableCount >= need && full) return full;
+  }
+}
+
+async function runReactTurn(msg) {
+  const { requestId, backend, text } = msg;
+  const site = SITES[backend];
+  const convKey = msg.sessionID || msg.chatId || "new";
+  const turn = { aborted: false, tabId: null, backend, targetTabId: null };
+  turns.set(requestId, turn);
+  try {
+    if (!reactExecutors) {
+      throw new Error("ReAct çalıştırıcıları hazır değil. Eklentiyi chrome://extensions'dan yeniden yükleyin.");
+    }
+    const tabId = await ensureTab(backend, convKey);
+    turn.tabId = tabId;
+    // Arka plandaki Gemini sekmesinde akış animasyonu (rAF) durur; yanıt
+    // "...{"tool":" gibi YARIDA donar. Tur boyunca sekmeyi görünür tut,
+    // tur bitince kullanıcının önceki sekmesine dön.
+    // NOT: hedef sekme, Gemini öne alınmadan ÖNCE belirlenmeli.
+    const [preActive] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const ownTab = await chrome.tabs.get(tabId).catch(() => null);
+    let prevActive = null;
+    if (ownTab?.windowId !== undefined) {
+      const actives = await chrome.tabs.query({ windowId: ownTab.windowId, active: true }).catch(() => []);
+      prevActive = Array.isArray(actives) ? actives.find((t) => t.id !== tabId) || null : null;
+    }
+    turn.prevActiveTabId = prevActive?.id ?? null;
+    // Sayfaya "odaktasın/görünürsün" emüle edilir: akış arka planda da sürer.
+    await reactExecutors?.wake?.(tabId).catch(() => {});
+    notify("chat_session", { requestId, sessionID: String(tabId), backend });
+
+    // Hedef sekme: tur başında kullanıcıya görünen sekme. Gemini sekmesiyse
+    // (yani araçlar sohbetin kendisinde çalışacaksa) ayrı hedef yoktur.
+    const active = preActive;
+    const origin = new URL(site.url).origin;
+    const activeUrl = String(active?.url || "");
+    if (
+      active && Number.isInteger(active.id) && active.id !== tabId &&
+      /^https?:/i.test(activeUrl) && !activeUrl.startsWith(origin)
+    ) {
+      turn.targetTabId = active.id;
+    }
+    const targetId = turn.targetTabId || tabId;
+    // MCP araçları bu sekme üzerinden erişilebilir olsun: isInGroup izni.
+    reactDrivenTabs.add(tabId);
+    if (Number.isInteger(targetId) && targetId !== tabId) reactDrivenTabs.add(targetId);
+
+    const pageContext = await getPageContext(targetId);
+    // NOT: Her turda sekmeyi site.url'e geri YÖNLENDİRME (eski davranış).
+    // ensureTab zaten sekme başka bir origin'deyse site.url'e döndürür; aynı
+    // konuşmada kalmak için aynı sekme yeniden kullanılır (PLAN.md adım 2).
+    if (!(await waitForInput(tabId, site))) {
+      throw new Error(`${site.name} sayfası hazır değil. Sekmede giriş yaptığınızdan emin olun.`);
+    }
+    await reactExecutors?.wake?.(tabId).catch(() => {});
+
+    let stepMessage = buildReactPrompt(text, pageContext);
+    let invalidCount = 0;
+    // Adım dökümü varsayılan olarak sohbete yazılmaz; hata ayıklamak için
+    // chrome.storage.local'da react_debug=true yapılınca görünür.
+    const debug = await chrome.storage.local.get("react_debug").then((v) => !!v.react_debug).catch(() => false);
+    const trace = (delta) => {
+      if (debug) notify("chat_delta", { requestId, sessionID: String(tabId), backend, delta });
+    };
+    for (let step = 1; step <= MAX_REACT_STEPS; step++) {
+      if (turn.aborted) {
+        notify("chat_done", { requestId, sessionID: String(tabId), backend, stopped: true });
+        return;
+      }
+      const reply = await sendAndWait(tabId, site, stepMessage, turn, parseToolCall);
+      if (reply === null) {
+        notify("chat_done", { requestId, sessionID: String(tabId), backend, stopped: true });
+        return;
+      }
+
+      const call = parseToolCall(reply);
+      if (!call) {
+        invalidCount++;
+        trace(`Adım ${step}: geçersiz yanıt: ${truncate(String(reply || "").replace(/\s+/g, " "), 200)}\n`);
+        if (invalidCount >= 2) {
+          throw new Error("Model geçerli JSON aksiyonu döndürmedi. Yeniden deneyin veya hedefi sadeleştirin.");
+        }
+        stepMessage = buildResultMessage(
+          'HATA: Geçerli JSON aksiyonu bulunamadı. Yanıtın yalnızca tek satır JSON içermeli, örn: {"tool":"dom_al","args":{}}',
+          text
+        );
+        continue;
+      }
+      invalidCount = 0;
+
+      if (call.tool === "bitti") {
+        // Nihai cevap varsa sohbete yanıt olarak yazılır; yoksa kısa özet.
+        const answer = call.args && typeof call.args.cevap === "string" ? call.args.cevap.trim() : "";
+        notify("chat_delta", {
+          requestId, sessionID: String(tabId), backend,
+          delta: answer || `Görev tamamlandı (${step} adım).`
+        });
+        notify("chat_done", { requestId, sessionID: String(tabId), backend });
+        return;
+      }
+
+      let result;
+      try {
+        if (call.tool === "dom_al") {
+          const elements = await reactExecutors.domAl(targetId);
+          result = formatElements(elements);
+        } else if (call.tool === "tikla") {
+          const x = Number(call.args.x);
+          const y = Number(call.args.y);
+          if (Number.isFinite(x) && Number.isFinite(y)) {
+            // Koordinat tabanlı tık: id gerekmez (dom_al'ın bulamadığı öğeler
+            // için ss+koordinat yolu — PLAN.md adım 3b).
+            result = await reactExecutors.click(targetId, null, { x, y });
+          } else {
+            if (!call.args.id) throw new Error("tikla için args.id veya args.x/y gerekli");
+            result = await reactExecutors.click(targetId, call.args.id);
+          }
+        } else if (call.tool === "yaz") {
+          if (!call.args.id) throw new Error("yaz için args.id gerekli");
+          if (!call.args.text) throw new Error("yaz için args.text gerekli");
+          result = await reactExecutors.type(targetId, call.args.id, String(call.args.text));
+        } else if (call.tool === "kaydir") {
+          result = await reactExecutors.kaydir(targetId, call.args);
+        } else if (call.tool === "tus") {
+          if (!call.args.tus) throw new Error("tus için args.tus gerekli");
+          result = await reactExecutors.tus(targetId, String(call.args.tus));
+        } else if (call.tool === "mcp") {
+          // Geniş MCP aracı kapısı (PLAN.md adım 4): dom_al/koordinat/klavye
+          // yolları tıkandığında find/navigate/javascript_tool vb. yedek yol.
+          const inner = String(call.args.tool || "");
+          if (!inner) throw new Error("mcp için args.tool gerekli");
+          result = await reactExecutors.mcp(targetId, inner, call.args.args || {});
+        } else if (call.tool === "ss") {
+          // Görsel sohbete [[img:...]] işaretiyle yanıt olarak yazılır; modele
+          // geri besleme metindir (web sohbeti görsel girdi kabul etmez).
+          const dataUrl = await reactExecutors.ss(targetId);
+          notify("chat_delta", {
+            requestId, sessionID: String(tabId), backend,
+            delta: `\n\n[[img:${dataUrl}]]\n\n`
+          });
+          result = "Ekran görüntüsü alındı ve panelde gösterildi.";
+        }
+      } catch (error) {
+        result = `HATA: ${String(error?.message || error)}`;
+      }
+
+      // Araç adımları sohbete yazılmaz (kullanıcı yalnızca sonucu görür);
+      // sonuç modele özet (1200 karakter) olarak geri beslenir.
+      trace(`Adım ${step}: ${JSON.stringify(call)} → ${truncate(result, 300)}\n`);
+      stepMessage = buildResultMessage(truncate(result, 1200), text);
+    }
+    throw new Error(`Adım sınırı aşıldı (${MAX_REACT_STEPS} adım).`);
+  } catch (error) {
+    notify("chat_error", {
+      requestId,
+      sessionID: turn.tabId ? String(turn.tabId) : null,
+      backend,
+      error: String(error?.message || error)
+    });
+  } finally {
+    // MCP sekme iziplerini temizle: tur bitince bu sekmeler yeniden normal
+    // MCP grup kurallarına tabi olur.
+    if (Number.isInteger(turn.tabId)) reactDrivenTabs.delete(turn.tabId);
+    if (Number.isInteger(turn.targetTabId)) reactDrivenTabs.delete(turn.targetTabId);
+    // Sekmeyi eski penceresine geri taşı, kullanıcının sekmesine dön.
+    const back = turn.prevActiveTabId;
+    if (Number.isInteger(back) && back !== turn.tabId) {
+      await chrome.tabs.update(back, { active: true }).catch(() => {});
+    }
     turns.delete(requestId);
   }
 }
@@ -263,7 +742,8 @@ export function handleMessage(msg, sendResponse) {
   if (msg.type === "panel:chat-send") {
     if (!String(msg.text || "").trim()) { sendResponse({ ok: false, error: "Boş mesaj gönderilemez." }); return true; }
     sendResponse({ ok: true });
-    runTurn(msg).catch(() => {});
+    // gemini-react: ReAct döngüsü (JSON aksiyonlar); diğerleri tek turlu DOM akışı.
+    (msg.backend === "gemini-react" ? runReactTurn(msg) : runTurn(msg)).catch(() => {});
     return true;
   }
   if (msg.type === "panel:chat-model") {

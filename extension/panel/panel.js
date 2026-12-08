@@ -44,11 +44,11 @@ let drawerStep = "model";
 let modelDirty = false;
 
 // Her backend'in panelde görünen adı ve model düğmesindeki nokta rengi.
-const BACKEND_LABELS = { opencode: "OpenCode", claude: "Claude Code", codex: "Codex", agy: "Antigravity", "gemini-web": "Gemini (web)", "chatgpt-web": "ChatGPT (web)" };
-const BACKEND_COLORS = { opencode: "#6c63ff", claude: "#d97757", codex: "#10a37f", agy: "#4285f4", "gemini-web": "#4285f4", "chatgpt-web": "#10a37f" };
+const BACKEND_LABELS = { opencode: "OpenCode", claude: "Claude Code", codex: "Codex", agy: "Antigravity", "gemini-web": "Gemini (web)", "gemini-react": "Gemini Mod 2", "chatgpt-web": "ChatGPT (web)" };
+const BACKEND_COLORS = { opencode: "#6c63ff", claude: "#d97757", codex: "#10a37f", agy: "#4285f4", "gemini-web": "#4285f4", "gemini-react": "#6ea8fe", "chatgpt-web": "#10a37f" };
 // Deneysel web modu: model listesi yok, mesajlar Gemini/ChatGPT sekmesinden
 // DOM otomasyonuyla akıtılır (background.js webchat.js).
-const WEB_BACKENDS = new Set(["gemini-web", "chatgpt-web"]);
+const WEB_BACKENDS = new Set(["gemini-web", "gemini-react", "chatgpt-web"]);
 const isWebBackend = (id) => WEB_BACKENDS.has(id);
 
 function backendLabel(id) {
@@ -134,6 +134,10 @@ async function deleteChat(id) {
   render();
 }
 
+// Sohbette gösterilen ekran görüntüleri (bellek içi; storage'a yazılmaz).
+const chatImages = new Map();
+let chatImageSeq = 0;
+
 function renderMessages() {
   chatLog.querySelectorAll(".message").forEach((node) => node.remove());
   const chat = activeChat();
@@ -147,7 +151,28 @@ function renderMessages() {
     role.textContent = message.role === "user" ? "Sen" : "Agent";
     const body = document.createElement("div");
     body.className = "message-body";
-    body.textContent = message.text || "";
+    // [[img:data:image/...]] işareti satır içi ekran görüntüsü olarak çizilir;
+    // kalan metin düz yazı olarak kalır. İşaret yoksa eski davranış aynıdır.
+    const IMG = /\[\[img:([^)\s]+)\]\]/g;
+    const raw = message.text || "";
+    if (raw.includes("[[img:")) {
+      let last = 0;
+      let match;
+      while ((match = IMG.exec(raw))) {
+        if (match.index > last) {
+          body.append(document.createTextNode(raw.slice(last, match.index)));
+        }
+        const img = document.createElement("img");
+        img.className = "message-image";
+        img.alt = "Ekran görüntüsü";
+        img.src = chatImages.get(match[1]) || match[1];
+        body.append(img);
+        last = IMG.lastIndex;
+      }
+      if (last < raw.length) body.append(document.createTextNode(raw.slice(last)));
+    } else {
+      body.textContent = raw;
+    }
     article.append(role, body);
     if (Array.isArray(message.tools) && message.tools.length) {
       const tools = document.createElement("ul");
@@ -497,7 +522,14 @@ function applyChatEvent(message) {
     const reply = chat?.messages.find((item) => item.id === activeTurn?.replyId);
     if (reply) {
       reply.pending = false;
-      reply.text += message.delta || "";
+      // Data URL'ler storage'ı şişirmesin: bellek içi anahtarla değiştirilir.
+      let delta = String(message.delta || "");
+      delta = delta.replace(/\[\[img:(data:[^)\s]+)\]\]/g, (match, url) => {
+        const key = `img${++chatImageSeq}`;
+        chatImages.set(key, url);
+        return `[[img:${key}]]`;
+      });
+      reply.text += delta;
       renderMessages();
       save();
     }

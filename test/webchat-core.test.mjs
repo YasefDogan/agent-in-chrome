@@ -23,7 +23,7 @@ ok(turnState({ stopVisible: false, stableCount: STABLE_POLLS, startedAt: 0, now:
 ok(turnState({ stopVisible: false, stableCount: 0, startedAt: 0, now: 1 }) === null, "early poll is not done");
 
 // --- SITES structure ---------------------------------------------------------
-for (const backend of ["gemini-web", "chatgpt-web"]) {
+for (const backend of ["gemini-web", "chatgpt-web", "gemini-react"]) {
   const site = SITES[backend];
   ok(!!site, `${backend} has a site config`);
   ok(typeof site?.url === "string" && site.url.startsWith("https://"), `${backend} url is https`);
@@ -35,9 +35,10 @@ ok(SITES["gemini-web"].url === "https://gemini.google.com/app", "gemini url is t
 ok(SITES["chatgpt-web"].url === "https://chatgpt.com/", "chatgpt url is the chat page");
 
 // --- isWebBackend -------------------------------------------------------------
-ok(isWebBackend("gemini-web") && isWebBackend("chatgpt-web"), "web backends recognized");
+ok(isWebBackend("gemini-web") && isWebBackend("chatgpt-web") && isWebBackend("gemini-react"), "web backends recognized");
 ok(!isWebBackend("opencode") && !isWebBackend("claude") && !isWebBackend("codex") && !isWebBackend("agy"), "native backends are not web backends");
 ok(!isWebBackend(undefined) && !isWebBackend(null), "missing backend is not a web backend");
-ok(WEB_BACKENDS.size === 2, "exactly two web backends");
+ok(WEB_BACKENDS.size === 3, "exactly three web backends");
+ok(SITES["gemini-react"].url === SITES["gemini-web"].url, "gemini-react shares the gemini site");
 
 process.exit(fail ? 1 : 0);

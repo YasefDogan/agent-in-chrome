@@ -3,7 +3,8 @@
 
 import * as humanize from "./humanize/index.js";
 import * as audit from "./audit/index.js";
-import { handleMessage as handleWebchatMessage, isWebBackend } from "./webchat.js";
+import { handleMessage as handleWebchatMessage, setReactExecutors, reactDrivenTabs } from "./webchat.js";
+import { isWebBackend } from "./webchat-core.js";
 
 // Prevent unhandled rejections from killing the service worker
 self.addEventListener("unhandledrejection", (event) => {
@@ -11,6 +12,132 @@ self.addEventListener("unhandledrejection", (event) => {
 });
 
 const NATIVE_HOST_NAME = "com.agentin.chrome";
+
+// ReAct Mod 2'nin mcp kapısı üzerinden erişebildiği toolHandlers alt kümesi
+// (PLAN.md adım 4). Grup yönetimi (tabs_*_mcp), kayıt araçları (recording,
+// gif, retranscribe), stub'lar (shortcuts_*) ve debug/config araçları
+// bilerek dışarıda: sayfa görevleri için yedek yol bunlardır.
+const REACT_MCP_ALLOW = new Set([
+  "navigate", "computer", "read_page", "get_page_text", "find",
+  "wait_for", "is_state", "form_input", "javascript_tool",
+  "read_console_messages", "read_network_requests", "resize_window"
+]);
+
+// --- Webchat (Gemini ReAct) çalıştırıcı enjeksiyonu -------------------------
+// webchat.js background.js'i import EDEMEZ (döngüsel bağımlılık), bu yüzden
+// CDP/DOM kapakları ters yönde, burada kaydedilir. İmzalar webchat.js'in
+// beklediği şekildedir: domAl(tabId), click(tabId, id, opts),
+// type(tabId, id, text), ss(tabId) -> data URL, insertText(tabId, text),
+// wake(tabId).
+setReactExecutors({
+  async domAl(tabId) {
+    const { result = [] } = (await sendContentMessage(tabId, { type: "getIndexedElements" })) || {};
+    return result;
+  },
+
+  async click(tabId, id, opts = {}) {
+    let x = Number(opts?.x);
+    let y = Number(opts?.y);
+    let covering = null;
+    if (!Number.isFinite(x) || !Number.isFinite(y)) {
+      const ref = await resolveRefToCoordinates(tabId, id);
+      if (!ref) throw new Error(`"${id}" öğesi bulunamadı.`);
+      if (ref.disabled) throw new Error(`"${id}" öğesi devre dışı.`);
+      if (!ref.reachable) throw new Error(`"${id}" öğesi görünür alanda değil.`);
+      x = ref.x;
+      y = ref.y;
+      covering = ref.covering;
+    }
+    await mouseClick(tabId, x, y);
+    return covering
+      ? `Tıklandı (${Math.round(x)},${Math.round(y)}) — uyarı: noktası ${String(covering).slice(0, 80)} ile kaplı olabilir.`
+      : `Tıklandı (${Math.round(x)},${Math.round(y)}).`;
+  },
+
+  async type(tabId, id, text) {
+    const ref = await resolveRefToCoordinates(tabId, id);
+    if (!ref) throw new Error(`"${id}" öğesi bulunamadı.`);
+    if (ref.disabled) throw new Error(`"${id}" öğesi devre dışı.`);
+    await mouseClick(tabId, ref.x, ref.y);
+    await sleep(120);
+    await cdp(tabId, "Input.insertText", { text: String(text) });
+    const shown = String(text).replace(/\s+/g, " ").slice(0, 60);
+    return `Yazıldı: "${shown}".`;
+  },
+
+  async kaydir(tabId, opts = {}) {
+    const direction = String(opts.yon ?? opts.direction ?? "asagi").toLowerCase();
+    const amount = Math.max(50, Math.min(3000, Math.round(Number(opts.miktar) || 400)));
+    const deltaY = /yukarı|yukari|^up$/i.test(direction) ? -amount : amount;
+    // Merkezi hedefle: koordinat verilmezse viewport ortası kullanılır (MCP
+    // scroll aracındaki davranışla aynı).
+    let x = 400;
+    let y = 400;
+    const vp = await cdp(tabId, "Runtime.evaluate", {
+      expression: "JSON.stringify([Math.round(innerWidth/2), Math.round(innerHeight/2)])",
+      returnByValue: true
+    }).catch(() => null);
+    try {
+      const parsed = JSON.parse(vp?.result?.value);
+      if (Array.isArray(parsed) && Number.isFinite(parsed[0])) { x = parsed[0]; y = parsed[1]; }
+    } catch {}
+    await sendMouseEvent(tabId, { type: "mouseWheel", x, y, deltaX: 0, deltaY }, { awaitAck: false });
+    await sleep((await isBrave()) ? 300 : 100);
+    return `Kaydirildi: ${deltaY < 0 ? "yukari" : "asagi"} ${Math.abs(deltaY)}px.`;
+  },
+
+  async tus(tabId, combo) {
+    const { key, modifiers } = parseKeyCombo(String(combo));
+    const code = key.length === 1 ? `Key${key.toUpperCase()}` : key;
+    const vk = key.length === 1 ? key.charCodeAt(0) : 0;
+    await cdp(tabId, "Input.dispatchKeyEvent", {
+      type: "keyDown", key, code, modifiers, windowsVirtualKeyCode: vk
+    });
+    await cdp(tabId, "Input.dispatchKeyEvent", {
+      type: "keyUp", key, code, modifiers
+    });
+    // Brave'nin debugger hattı tuş olayları arasında kısa bir yerleşme penceresi
+    // istiyor (MCP key aracındaki gözlem).
+    if (await isBrave()) await sleep(30);
+    return `Basildi: ${combo}.`;
+  },
+
+  async ss(tabId) {
+    const { base64 } = await takeScreenshot(tabId);
+    return `data:image/jpeg;base64,${base64}`;
+  },
+
+  // Geniş MCP aracı kapısı: toolHandlers doğrudan çağrılır (handleToolRequest
+  // kullanılmaz — sendResponse/audit sarmalları ReAct döngüsüne uygun değil).
+  // tabId hedef sekmeyle sabitlenir; model tabId vermez. Sonuç content[].text
+  // olarak düzleştirilir; image content için kısa not düşülür (ReAct
+  // geri beslemesi metindir, panel görseli ss ile gösterilir).
+  async mcp(tabId, tool, args = {}) {
+    const handler = toolHandlers[tool];
+    if (!handler || !REACT_MCP_ALLOW.has(tool)) {
+      return `Bilinmeyen veya kapalı MCP aracı: ${tool}. Açık araçlar: ${[...REACT_MCP_ALLOW].join(", ")}`;
+    }
+    const result = await handler({ ...(args || {}), tabId });
+    const parts = [];
+    for (const item of result?.content || []) {
+      if (item?.type === "text") parts.push(String(item.text ?? ""));
+      else if (item?.type === "image") parts.push("[görsel döndü — bu geri besleme metindir; panelde görsel için ss kullan]");
+    }
+    return parts.filter(Boolean).join("\n") || "(boş sonuç)";
+  },
+
+  async insertText(tabId, text) {
+    await cdp(tabId, "Input.insertText", { text: String(text) });
+  },
+
+  async wake(tabId) {
+    await ensureAttached(tabId);
+    // Odak/yaşam döngüsü emülasyonu en iyi çabayla uygulanır: eski sürümlerde
+    // ya da kilitli sekmelerde başarısız olursa tur yine de sürer.
+    await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
+    await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }).catch(() => {});
+  }
+});
 
 chrome.sidePanel
   .setPanelBehavior({ openPanelOnActionClick: true })
@@ -443,6 +570,10 @@ async function defaultGroupTabId() {
 }
 
 async function isInGroup(tabId) {
+  // ReAct (webchat Mod 2) turunun sürdüğü sekmeler: Gemini sekmesi ve hedef
+  // sekme MCP grubu dışında kalır; mcp executors'ı bu sekmelere açık tut
+  // (PLAN.md adım 4). Tur bitince Set'ten düşerler.
+  if (reactDrivenTabs.has(tabId)) return true;
   // Always check live state — in-memory tabGroupTabs can be stale after service worker restart
   try {
     const tab = await chrome.tabs.get(tabId);

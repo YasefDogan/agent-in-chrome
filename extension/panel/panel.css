@@ -215,6 +215,10 @@ select {
   line-height: 1.6;
 }
 .message.error .message-body { color: var(--danger); }
+.message-body .message-image {
+  display: block; max-width: 100%; margin: 6px 0;
+  border: 1px solid var(--line); border-radius: 10px;
+}
 .message-context { margin-top: 4px; color: var(--muted); font-size: 10px; }
 .message.user .message-context { text-align: right; }
 .message-tools { margin: 8px 0 0; padding: 0; list-style: none; display: grid; gap: 4px; max-width: 100%; }
