@@ -1,7 +1,7 @@
 // Deneysel web sohbet modunun saf yardımcıları (Gemini/ChatGPT DOM otomasyonu).
 // chrome API kullanmaz; fixture testleri bu fonksiyonları doğrudan çağırır.
 
-export const WEB_BACKENDS = new Set(["gemini-web", "chatgpt-web", "gemini-react"]);
+export const WEB_BACKENDS = new Set(["gemini-web", "chatgpt-web", "gemini-react", "chatgpt-react"]);
 
 // Site başına merkezî seçici yapılandırması. Çoklu selector denenir (site
 // arayüzleri değişebildiği için yedeklilik); yeni bir site eklemek için buraya
@@ -39,27 +39,31 @@ const GEMINI_SITE = {
   ]
 };
 
+const CHATGPT_SITE = {
+  name: "ChatGPT",
+  url: "https://chatgpt.com/",
+  input: [
+    'div#prompt-textarea[contenteditable="true"]',
+    'form [contenteditable="true"]'
+  ],
+  sendButton: [
+    'button[data-testid="send-button"]'
+  ],
+  response: [
+    'div[data-message-author-role="assistant"]'
+  ],
+  stopButton: [
+    'button[data-testid="stop-button"]'
+  ]
+};
+
 export const SITES = {
   "gemini-web": GEMINI_SITE,
   // Gemini Mod 2: aynı site, farklı tur döngüsü (ReAct: JSON aksiyonlar).
   "gemini-react": GEMINI_SITE,
-  "chatgpt-web": {
-    name: "ChatGPT",
-    url: "https://chatgpt.com/",
-    input: [
-      'div#prompt-textarea[contenteditable="true"]',
-      'form [contenteditable="true"]'
-    ],
-    sendButton: [
-      'button[data-testid="send-button"]'
-    ],
-    response: [
-      'div[data-message-author-role="assistant"]'
-    ],
-    stopButton: [
-      'button[data-testid="stop-button"]'
-    ]
-  }
+  "chatgpt-web": CHATGPT_SITE,
+  // ChatGPT Mod 2: aynı site, ReAct döngüsü.
+  "chatgpt-react": CHATGPT_SITE
 };
 
 export function isWebBackend(backend) {
@@ -93,7 +97,7 @@ export function sleep(ms) {
 // Tur döngüsü: prompt gönder → yanıtta tek bir JSON aksiyonu bekle →
 // çalıştır → SONUÇ: ... geri beslemesiyle tekrar gönder → bitti/aşama kadar.
 
-export const MAX_REACT_STEPS = 10; // aşama başına üst sınır
+export const MAX_REACT_STEPS = 20; // aşama başına üst sınır
 
 // Geçerli araç adları. Model bu dışındaki bir ad dönerse parseToolCall null
 // döner ve döngü hata sayacını işler.
@@ -107,7 +111,7 @@ const REACT_SYSTEM_PROMPT = [
   '{"tool":"tikla","args":{"id":"ref_3"}}  → id\u0027li öğeye tıklar',
   '{"tool":"tikla","args":{"x":320,"y":480}}  → ekran koordinatına TIKLAR (dom_al bulamadıysa ss ile koordinat oku)',
   '{"tool":"yaz","args":{"id":"ref_5","text":"metin"}}  → öğeye yazar (önce tıklar)',
-  '{"tool":"ss","args":{}}  → ekran görüntüsü alır (sonuç panelde görsel gösterilir)',
+  '{"tool":"ss","args":{}}  → ekran görüntüsü alır; görsel sohbete EKLENİR ve sen de GÖREBİLİRSİN (koordinat oku)',
   '{"tool":"kaydir","args":{"yön":"asagi","miktar":300}}  → sayfayı kaydırır (yön: asagi/yukari)',
   '{"tool":"tus","args":{"tus":"Enter"}}  → tuş basar (örn. "Enter", "Escape", "ctrl+f")',
   '{"tool":"mcp","args":{"tool":"find","args":{"query":"giriş"}}}  → geniş MCP aracı kataloğu (aşağıda); hedef sekmede çalışır, tabId GEREKMEZ',
@@ -138,7 +142,7 @@ const REACT_SYSTEM_PROMPT = [
   "11. Yalnızca SON dom_al çıktısına güven; önceki turlarda \"öğe yok\" denmiş olsa bile yeniden dom_al çağırıp kontrol et.",
   "12. Hedef bir düğmeye tıklamayı gerektiriyorsa ve o düğme son dom_al listesinde varsa, bitti'den ÖNCE tikla çağrısı ZORUNLUDUR.",
   "13. Takılma kuralı: dom_al hedef öğeyi BULAMIYORSA (gizli/iframe/özel öğe olabilir) ASLA pes etme — sırayla dene: (a) {\"tool\":\"kaydir\"...} ile sayfayı kaydırıp dom_al'ı tekrar çağır, (b) {\"tool\":\"ss\"...} ile ekran görüntüsü al ve görseldeki hedefin koordinatını hesaplayıp {\"tool\":\"tikla\",\"args\":{\"x\":..,\"y\":..}} ile tıkla, (c) {\"tool\":\"tus\"...} ile klavye yolunu dene (örn. ctrl+f ile bul). HİÇBİR DURUMDA takılıp kalma veya aynı eylemi sonsuza dek tekrarlama.",
-  "14. ss sonrası panelde görsel görünür ama sana GÖNDERİLMEZ: ss yalnızca koordinat okumak ve sayfayı doğrulamak içindir; koordinatları CSS piksel olarak oku (görsel CSS piksel ölçüsündedir).",
+  "14. ss sonrası ekran görüntüsü sohbete EK OLARAK eklenir; görseli sen de görürsün. Hedefin koordinatını görselden CSS piksel olarak oku (görsel = CSS piksel ölçüsü) ve {\"tool\":\"tikla\",\"args\":{\"x\":..,\"y\":..}} ile tıkla. Görsel doğrulaması için de ss kullanabilirsin.",
   "15. dom_al + koordinat tık + klavye yolları da tıkandığında mcp kataloğundaki araçları dene: find ile ara, wait_for ile bekle, javascript_tool ile DOM'u incele/değiştir, navigate ile siteye dön. mcp çağrısında tabId verme; hedef sekme otomatik kullanılır."
 ].join("\n");
 

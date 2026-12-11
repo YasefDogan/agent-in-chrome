@@ -103,3 +103,35 @@ Start-Process 'C:\Program Files\BraveSoftware\Brave-Browser\Application\brave.ex
 - Hata: tek satır neden + çözüm, sonra tool ile tekrar dene.
 - Kapanış teklifi/soru yok; emoji yok; özet başlığı yok.
 - Kullanıcıya soru sorma, ilerle.
+
+## 2026-12-11: Mod 2 görsel ekleme + arka plan düzeltmeleri (UYGULANDI, CANLI TEST BEKLIYOR)
+
+Yapıldı (statik testler 9/9 geçiyor, node --check temiz):
+- `attachImage(tabId, dataUrl, opts)` executor (background.js): ss görüntüsünü
+  sohbet kutusuna EK olarak ekler. Birincil: sentetik paste (ClipboardEvent+
+  DataTransfer+File, CDP Runtime.evaluate awaitPromise). Yedek:
+  writeScreenshotToDisk → DOM.setFileInputFiles. Doğrulama: blob: img sayısı
+  veya kutu innerHTML değişimi (~5 sn poll). webchat.js ss handler artık
+  attachImage çağırıyor; panel [[img:...]] deltası korundu.
+- Arka plan sekmesi düzeltmeleri: her ReAct adımında wake(); sendAndWait kick
+  koşulu `probe.busy` → `(probe.busy || probe.stopVisible)`; wake() içine
+  visibility shim (document.hidden/visibilityState getter override,
+  window.__agyVisShim korumalı, visibilitychange dispatch).
+- MAX_REACT_STEPS 10→20; kural 14 yeniden yazıldı (görsel sohbete eklenir,
+  model görseli görür, CSS piksel koordinat oku → tikla x,y).
+- ChatGPT Mod 2: chatgpt-react backend'i (WEB_BACKENDS/SITES/panel
+  index.html+panel.js/REACT_BACKENDS yönlendirmesi). CHATGPT_SITE const.
+
+Yapılmadı / dikkat:
+- CANLI TEST YAPILMADI (Brave 9222 + girişli Gemini/ChatGPT gerekir):
+  ss→attachImage→"görseli gör" zinciri ve tikla x,y canlı doğrulanmadı.
+- Gemini kutusu önizlemesi img[src^=blob:] DEĞİLSE blob sayacı yanlış
+  negatif verebilir; innerHTML+büyüme eşiği (+20) yedek sinyal. Gerekirse
+  eşiği/seyrelticiyi canlı gözlemle ayarla.
+- Gemini'de input[type=file] yoksa yedek yol çalışmaz; paste'in çalışması
+  beklenir (Quill paste dinler). ChatGPT'de paste + görünür dosya girişi
+  genelde vardır.
+- rAF donması browser tarafında; shim+wake+tüm-adım-wake hafiflettir,
+  tam çözüm değil. Hâlâ "...{"tool":" yarım kalırsa wake sıklığını artır.
+- Doğrulama komutları yukarıdaki "Hızlı doğrulama" bölümünde; test dosyaları
+  4 backend'i döner (webchat-core.test.mjs, webchat-react.test.mjs).

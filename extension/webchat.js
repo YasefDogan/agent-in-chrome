@@ -28,6 +28,9 @@ export function setReactExecutors(executors) {
 // "not in MCP group" hatası dönerdi (PLAN.md adım 4).
 export const reactDrivenTabs = new Set();
 
+// ReAct döngüsüyle çalışan backend'ler: *-react son ekiyle eşleşir.
+const REACT_BACKENDS = new Set(["gemini-react", "chatgpt-react"]);
+
 // Tur olaylarını panel'e (ve dinleyicilere) yayınlar. Gözlemci hatası sohbet
 // akışını asla bozmaz.
 function notify(type, data) {
@@ -531,8 +534,9 @@ async function sendAndWait(tabId, site, text, turn, matcher) {
     stableCount = full === lastFull ? stableCount + 1 : 0;
     lastFull = full;
     // Donma kurtarma: metin ilerlemiyor ama yanıt hâlâ "işleniyor" görünüyorsa
-    // sekme görünürlüğü kaybolmuştur; pencereyi öne al (akış kaldığı yerden sürer).
-    if (grew && probe.busy && stableCount >= 2 && Date.now() - lastKick > 2500) {
+    // (busy ALANI veya görünür durdur düğmesi) sekme görünürlüğü kaybolmuş olabilir;
+    // sekmeyi uyandır (akış kaldığı yerden sürer).
+    if (grew && (probe.busy || probe.stopVisible) && stableCount >= 2 && Date.now() - lastKick > 2500) {
       lastKick = Date.now();
       await reactExecutors?.wake?.(tabId).catch(() => {});
     }
@@ -613,6 +617,9 @@ async function runReactTurn(msg) {
         notify("chat_done", { requestId, sessionID: String(tabId), backend, stopped: true });
         return;
       }
+      // Her adımda sekmeyi uyandır: sekme arka planda kaldıysa akış (rAF)
+      // browser tarafında durur; wake görünürsün emülasyonu + odak tetikler.
+      await reactExecutors?.wake?.(tabId).catch(() => {});
       const reply = await sendAndWait(tabId, site, stepMessage, turn, parseToolCall);
       if (reply === null) {
         notify("chat_done", { requestId, sessionID: String(tabId), backend, stopped: true });
@@ -677,14 +684,24 @@ async function runReactTurn(msg) {
           if (!inner) throw new Error("mcp için args.tool gerekli");
           result = await reactExecutors.mcp(targetId, inner, call.args.args || {});
         } else if (call.tool === "ss") {
-          // Görsel sohbete [[img:...]] işaretiyle yanıt olarak yazılır; modele
-          // geri besleme metindir (web sohbeti görsel girdi kabul etmez).
+          // Görsel hem panele [[img:...]] işaretiyle yazılır hem de SOHBETE EK
+          // olarak eklenir (paste/fallback): sonraki mesajla birlikte modele
+          // GÖRSEL olarak gider; koordinat okuyabilir.
           const dataUrl = await reactExecutors.ss(targetId);
           notify("chat_delta", {
             requestId, sessionID: String(tabId), backend,
             delta: `\n\n[[img:${dataUrl}]]\n\n`
           });
-          result = "Ekran görüntüsü alındı ve panelde gösterildi.";
+          let attached = false;
+          try {
+            await reactExecutors.attachImage(tabId, dataUrl, { composer: site.input });
+            attached = true;
+          } catch {
+            // Eklenemezse paneldeki görsel yine de kullanıcıya gösterilir.
+          }
+          result = attached
+            ? "Ekran görüntüsü alındı ve sohbete EK olarak eklendi (sonraki mesajla gönderilir). Görseldeki hedefi CSS piksel koordinatı olarak oku ve tikla ile {\"x\":..,\"y\":..} tıkla."
+            : "Ekran görüntüsü alındı ve panelde gösterildi; sohbete EKLENEMEDİ (sonraki mesajla gönderilmez).";
         }
       } catch (error) {
         result = `HATA: ${String(error?.message || error)}`;
@@ -742,8 +759,8 @@ export function handleMessage(msg, sendResponse) {
   if (msg.type === "panel:chat-send") {
     if (!String(msg.text || "").trim()) { sendResponse({ ok: false, error: "Boş mesaj gönderilemez." }); return true; }
     sendResponse({ ok: true });
-    // gemini-react: ReAct döngüsü (JSON aksiyonlar); diğerleri tek turlu DOM akışı.
-    (msg.backend === "gemini-react" ? runReactTurn(msg) : runTurn(msg)).catch(() => {});
+    // *-react: ReAct döngüsü (JSON aksiyonlar); diğerleri tek turlu DOM akışı.
+    (REACT_BACKENDS.has(msg.backend) ? runReactTurn(msg) : runTurn(msg)).catch(() => {});
     return true;
   }
   if (msg.type === "panel:chat-model") {

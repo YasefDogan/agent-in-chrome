@@ -88,6 +88,7 @@ ok(truncate("", 10) === "", "empty text is untouched");
 
 // --- constants ---------------------------------------------------------------------
 ok(MAX_REACT_STEPS > 0 && Number.isInteger(MAX_REACT_STEPS), "MAX_REACT_STEPS is a positive integer");
+ok(MAX_REACT_STEPS >= 15, "MAX_REACT_STEPS allows long tasks (>=15)");
 ok(REACT_TOOLS.includes("dom_al") && REACT_TOOLS.includes("tikla") && REACT_TOOLS.includes("yaz") && REACT_TOOLS.includes("bitti"), "core ReAct tools defined");
 ok(REACT_TOOLS.includes("ss"), "screenshot tool defined");
 ok(REACT_TOOLS.includes("kaydir") && REACT_TOOLS.includes("tus"), "scroll and key tools defined");
@@ -96,6 +97,7 @@ ok(REACT_TOOLS.includes("mcp"), "mcp gateway tool defined");
   const prompt = buildReactPrompt("test görev");
   ok(prompt.includes("kaydir") && prompt.includes('"tus"'), "prompt mentions kaydir and tus");
   ok(/koordinat|ss ile koordinat/.test(prompt), "prompt explains ss→coordinate click fallback");
+  ok(/sohbete EK OLARAK eklenir|görseli sen de görürsün/.test(prompt), "prompt tells the model it can SEE the ss image attached to the conversation");
   ok(/BULAMIYORSA|takılma|Takılma/i.test(prompt), "prompt has the unstick rule");
   ok(prompt.includes("MCP kataloğu") && prompt.includes("navigate") && prompt.includes("javascript_tool"), "prompt has the MCP catalog");
 }

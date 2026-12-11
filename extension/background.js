@@ -27,8 +27,8 @@ const REACT_MCP_ALLOW = new Set([
 // webchat.js background.js'i import EDEMEZ (döngüsel bağımlılık), bu yüzden
 // CDP/DOM kapakları ters yönde, burada kaydedilir. İmzalar webchat.js'in
 // beklediği şekildedir: domAl(tabId), click(tabId, id, opts),
-// type(tabId, id, text), ss(tabId) -> data URL, insertText(tabId, text),
-// wake(tabId).
+// type(tabId, id, text), ss(tabId) -> data URL,
+// attachImage(tabId, dataUrl, opts), insertText(tabId, text), wake(tabId).
 setReactExecutors({
   async domAl(tabId) {
     const { result = [] } = (await sendContentMessage(tabId, { type: "getIndexedElements" })) || {};
@@ -107,6 +107,102 @@ setReactExecutors({
     return `data:image/jpeg;base64,${base64}`;
   },
 
+  // ReAct ss: ekran görüntüsünü SOHBET KUTUSUNA EK olarak ekler; sonraki
+  // mesajla birlikte modele GÖRSEL olarak gider (koordinat okuyabilir).
+  // Birincil yol: sayfa içinde sentetik paste (ClipboardEvent+DataTransfer+
+  // File). Yedek yol: disk'e yaz → input[type="file"] + DOM.setFileInputFiles.
+  // Doğrulama: önceki anlık görüntüye göre blob: img sayısı / kutu içeriği
+  // değişimi (~5 sn yoklama). İki yol da başarısızsa Türkçe hata atar.
+  async attachImage(tabId, dataUrl, opts = {}) {
+    const sels = (Array.isArray(opts?.composer) ? opts.composer : [opts?.composer])
+      .filter((s) => typeof s === "string" && s);
+    if (!sels.length) sels.push('div[contenteditable="true"]', "textarea");
+    const snapExpr = `(() => {
+      let blobs = 0;
+      for (const im of document.querySelectorAll("img")) {
+        if ((im.currentSrc || im.src || "").startsWith("blob:")) blobs++;
+      }
+      let htmlLen = -1;
+      for (const s of ${JSON.stringify(sels)}) {
+        const el = document.querySelector(s);
+        if (el) { htmlLen = el.innerHTML.length; break; }
+      }
+      return { blobs, htmlLen };
+    })()`;
+    const snap = async () => {
+      const r = await cdp(tabId, "Runtime.evaluate", { expression: snapExpr, returnByValue: true });
+      return r?.result?.value || null;
+    };
+    // Ek kabul edildi mi: blob: görsel sayısı arttı ya da kutu içeriği büyüdü
+    // (yükleme animasyonu/ek rozeti). En az bir sinyal yeterli.
+    const verified = async (before, ms) => {
+      const t0 = Date.now();
+      while (Date.now() - t0 < ms) {
+        await sleep(500);
+        const now = await snap().catch(() => null);
+        if (!now) continue;
+        if (now.blobs > before.blobs) return true;
+        if (before.htmlLen >= 0 && now.htmlLen > before.htmlLen + 20) return true;
+      }
+      return false;
+    };
+    const before = (await snap().catch(() => null)) || { blobs: 0, htmlLen: -1 };
+
+    // 1) Sentetik paste: dataURL → fetch → blob → File → DataTransfer → paste.
+    const pasteExpr = `
+(async () => {
+  const sel = ${JSON.stringify(sels)};
+  let el = null;
+  for (const s of sel) {
+    const cand = document.querySelector(s);
+    if (cand && cand.getBoundingClientRect().width > 0) { el = cand; break; }
+  }
+  if (!el) return "no-composer";
+  const res = await fetch(${JSON.stringify(dataUrl)});
+  const blob = await res.blob();
+  const file = new File([blob], "screenshot.jpg", { type: blob.type || "image/jpeg" });
+  const dt = new DataTransfer();
+  dt.items.add(file);
+  el.focus();
+  let ev = null;
+  try { ev = new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: dt }); }
+  catch { ev = new ClipboardEvent("paste", { bubbles: true, cancelable: true }); }
+  if (!ev.clipboardData) {
+    try { Object.defineProperty(ev, "clipboardData", { value: dt }); } catch {}
+  }
+  el.dispatchEvent(ev);
+  return "pasted";
+})()`;
+    let pasted = null;
+    try {
+      const r = await cdp(tabId, "Runtime.evaluate", { expression: pasteExpr, awaitPromise: true, returnByValue: true });
+      pasted = r?.result?.value || null;
+    } catch { /* paste yolu çöktü; yedeğe geç */ }
+    if (pasted === "pasted" && await verified(before, 5000)) {
+      return "görsel sohbete eklendi (paste)";
+    }
+
+    // 2) Yedek: disk'e yaz → sayfadaki dosya girişi üzerinden yükle.
+    let path = null;
+    const base64 = String(dataUrl).replace(/^data:[^,]*;base64,/, "");
+    try { path = await writeScreenshotToDisk(base64); } catch { /* native host yok */ }
+    if (!path) {
+      throw new Error("Görsel sohbete eklenemedi: paste kabul edilmedi ve ekran görüntüsü diske yazılamadı.");
+    }
+    const doc = await cdp(tabId, "DOM.getDocument", {});
+    let node = 0;
+    for (const s of ['input[type="file"]', 'input[type="file"][accept*="image"]']) {
+      const q = await cdp(tabId, "DOM.querySelector", { nodeId: doc.root.nodeId, selector: s });
+      if (q && q.nodeId) { node = q.nodeId; break; }
+    }
+    if (!node) {
+      throw new Error("Görsel sohbete eklenemedi: paste kabul edilmedi ve sayfada dosya yükleme kutusu bulunamadı.");
+    }
+    await cdp(tabId, "DOM.setFileInputFiles", { nodeId: node, files: [path] });
+    if (await verified(before, 5000)) return "görsel sohbete eklendi (dosya girişi)";
+    throw new Error("Görsel sohbete EK olarak eklenemedi: yükleme yapıldı ama kutuda değişiklik doğrulanamadı.");
+  },
+
   // Geniş MCP aracı kapısı: toolHandlers doğrudan çağrılır (handleToolRequest
   // kullanılmaz — sendResponse/audit sarmalları ReAct döngüsüne uygun değil).
   // tabId hedef sekmeyle sabitlenir; model tabId vermez. Sonuç content[].text
@@ -136,6 +232,22 @@ setReactExecutors({
     // ya da kilitli sekmelerde başarısız olursa tur yine de sürer.
     await cdp(tabId, "Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => {});
     await cdp(tabId, "Page.setWebLifecycleState", { state: "active" }).catch(() => {});
+    // Görünürlük şimü: bazı akışlar document.hidden/visibilityState'e bakıp
+    // arka planda durur; şimüyle sayfaya "görünür" emüle edilir (best-effort).
+    await cdp(tabId, "Runtime.evaluate", {
+      expression: `(() => {
+        try {
+          if (!window.__agyVisShim) {
+            Object.defineProperty(document, "hidden", { get: () => false, configurable: true });
+            Object.defineProperty(document, "visibilityState", { get: () => "visible", configurable: true });
+            window.__agyVisShim = true;
+          }
+          document.dispatchEvent(new Event("visibilitychange"));
+          return "ok";
+        } catch (e) { return "shim-failed:" + String(e && e.message); }
+      })()`,
+      returnByValue: true
+    }).catch(() => {});
   }
 });
 

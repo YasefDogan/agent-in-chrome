@@ -44,11 +44,11 @@ let drawerStep = "model";
 let modelDirty = false;
 
 // Her backend'in panelde görünen adı ve model düğmesindeki nokta rengi.
-const BACKEND_LABELS = { opencode: "OpenCode", claude: "Claude Code", codex: "Codex", agy: "Antigravity", "gemini-web": "Gemini (web)", "gemini-react": "Gemini Mod 2", "chatgpt-web": "ChatGPT (web)" };
-const BACKEND_COLORS = { opencode: "#6c63ff", claude: "#d97757", codex: "#10a37f", agy: "#4285f4", "gemini-web": "#4285f4", "gemini-react": "#6ea8fe", "chatgpt-web": "#10a37f" };
+const BACKEND_LABELS = { opencode: "OpenCode", claude: "Claude Code", codex: "Codex", agy: "Antigravity", "gemini-web": "Gemini (web)", "gemini-react": "Gemini Mod 2", "chatgpt-web": "ChatGPT (web)", "chatgpt-react": "ChatGPT Mod 2" };
+const BACKEND_COLORS = { opencode: "#6c63ff", claude: "#d97757", codex: "#10a37f", agy: "#4285f4", "gemini-web": "#4285f4", "gemini-react": "#6ea8fe", "chatgpt-web": "#10a37f", "chatgpt-react": "#45c4a0" };
 // Deneysel web modu: model listesi yok, mesajlar Gemini/ChatGPT sekmesinden
 // DOM otomasyonuyla akıtılır (background.js webchat.js).
-const WEB_BACKENDS = new Set(["gemini-web", "gemini-react", "chatgpt-web"]);
+const WEB_BACKENDS = new Set(["gemini-web", "gemini-react", "chatgpt-web", "chatgpt-react"]);
 const isWebBackend = (id) => WEB_BACKENDS.has(id);
 
 function backendLabel(id) {
