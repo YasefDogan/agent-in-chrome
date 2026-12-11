@@ -169,8 +169,20 @@ Canlı test sonuçları (Brave CDP 9222, react_debug=false, hepsi GEÇTİ):
   gördü, bitti döndü; yeni gönderme zinciri görsel eklemeyi bozmadı.
 
 Dikkat / devam:
-- chatgpt-react ss turu henüz canlı test edilmedi (her iki gönderme yolu ve
-  ss akışı Gemini'de doğrulandı; parity nice-to-have).
+- chatgpt-react ss turu CANLI DOĞRULANDI (2. denemede): ss→görsel sohbete
+  eklendi (kullanıcı mesajında blob: img doğrulandı)→model görseli okuyup
+  tikla(507,332) yürüttü→bitti. Panel yalnızca final, sekme geri yüklendi.
+  1. denemede model "araçlara erişimim yok" deyip saptı (model davranışı;
+  goal'i "aksiyonlar EXTERN sistem tarafından yürütülür" diye sertleştirince
+  çalıştı).
+- BRAVE ÇÖKÜŞ NOTU: testler sırasında Brave tüm süreçleri kapandı (crash).
+  --restore-last-session ile yeniden başlatıldı ama CDP listesinde yalnızca
+  newtab var; kullanıcının önceki sekmeleri (Gmail/WhatsApp vb.) otomatik
+  geri gelmedi. Eski session dosyaları diskte duruyor
+  (User Data\Default\Sessions\Session_13441487470536769, 305KB) — kullanıcı
+  PC başına dönünce Brave "Restore pages?" balonu çıkarsa onaylamalı ya da
+  sekmeleri elle açmalı. Codex/ChatGPT/Gemini oturumları sunucu taraflı,
+  girişler korunuyor.
 - Test komutları: `node "…\opencode\live-react-turn.mjs" <backend> [goal]`
   (CDP 9222 + panel sekmesi gerekir); ext-reload.mjs ile eklenti yenilenir;
   set-debug.mjs <true|false> ile react_debug ayarlanır.
