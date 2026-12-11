@@ -43,17 +43,29 @@ const CHATGPT_SITE = {
   name: "ChatGPT",
   url: "https://chatgpt.com/",
   input: [
+    // 2026 arayüzü: besteci ProseMirror (id prompt-textarea kalktı); eski
+    // seçiciler yedek olarak kalır.
+    'div.ProseMirror[contenteditable="true"]',
     'div#prompt-textarea[contenteditable="true"]',
     'form [contenteditable="true"]'
   ],
   sendButton: [
-    'button[data-testid="send-button"]'
+    // Yeni arayüzde data-testid yok; gönder yalnızca metin varken belirir.
+    // Bulunamazsa gönderme zinciri CDP Enter'a düşer (pressEnter).
+    'button[data-testid="send-button"]',
+    'form button[aria-label*="Gönder"]',
+    'form button[aria-label*="Send"]'
   ],
   response: [
+    // 2026 arayüzü: yanıt bloğu data-chatgpt-assistant-response ile işaretli;
+    // eski data-message-author-role yedeği olarak kalır.
+    '[data-chatgpt-assistant-response]',
     'div[data-message-author-role="assistant"]'
   ],
   stopButton: [
-    'button[data-testid="stop-button"]'
+    'button[data-testid="stop-button"]',
+    'button[aria-label*="Durdur"]',
+    'button[aria-label*="Stop"]'
   ]
 };
 

@@ -135,3 +135,44 @@ Yapılmadı / dikkat:
   tam çözüm değil. Hâlâ "...{"tool":" yarım kalırsa wake sıklığını artır.
 - Doğrulama komutları yukarıdaki "Hızlı doğrulama" bölümünde; test dosyaları
   4 backend'i döner (webchat-core.test.mjs, webchat-react.test.mjs).
+
+## 2026-12-11 (2): Gönderme zinciri + panel sadece-final + ChatGPT 2026 seçicileri (TAMAMLANDI, CANLI TEST GEÇTİ)
+
+Yapıldı (commit `5a3c8b6` + bu commit, fork'a push edildi):
+- webchat.js gönderme zinciri yeniden yazıldı (insertAndSend/sendConfirmed):
+  1) gönder butonuna GERÇEK CDP fare tıklaması (webSendTarget/webInputRect),
+  2) sentetik click, 3) GERÇEK CDP Enter (background.js `pressEnter` executor,
+  VK 13 keyDown/keyUp), 4) sentetik Enter. Başarı = sendConfirmed: kutu boş
+  VEYA stop butonu görünür VEYA yanıt sayısı arttı. Kullanılmayan
+  composerEmpty kaldırıldı.
+- trace() artık SADECE `console.debug("[react]", ...)` (react_debug ile
+  kontrollü); panele `chat_delta` YAZMAZ. Panele yalnızca `bitti` argümanının
+  cevap metni ulaşır (panel-chat tarafı zaten sadece final gösteriyor).
+- runReactTurn: tur başında `chrome.tabs.update(active:true)`, finally'de
+  önceki sekme geri yüklenir; wake() içinde re-activation YOK.
+- ChatGPT 2026 UI keşfi (webchat-core.js CHATGPT_SITE güncellendi):
+  - besteci artık `div.ProseMirror[contenteditable]` (id prompt-textarea
+    KALKTI); `form [contenteditable]` yedek.
+  - asistan yanıtı: `[data-chatgpt-assistant-response]` (stabil),
+    eski `data-message-author-role` yedek; tur sarmalayıcı
+    `data-talvt-turn-state` (complete/streaming), `data-turn-key`.
+  - composer butonlarında data-testid YOK; gönder butonu kutu boşken DOM'da
+    yok → CDP Enter fallback (pressEnter) bu yüzden kritik.
+  - durdur: aria-label "Durdur"/"Stop" fallback'leri eklendi.
+
+Canlı test sonuçları (Brave CDP 9222, react_debug=false, hepsi GEÇTİ):
+- gemini-react gönderim turu: mesaj gönderildi, panele yalnızca "OK-TEST",
+  sekme geri yüklendi, ara-delta=1 (sadece final).
+- chatgpt-react gönderim turu (seçici düzeltmesi sonrası): "OK-TEST",
+  yalnızca final, sekme geri yüklendi.
+- gemini-react ss turu: ekran görüntüsü sohbete EKLENDİ (paste), model görseli
+  gördü, bitti döndü; yeni gönderme zinciri görsel eklemeyi bozmadı.
+
+Dikkat / devam:
+- chatgpt-react ss turu henüz canlı test edilmedi (her iki gönderme yolu ve
+  ss akışı Gemini'de doğrulandı; parity nice-to-have).
+- Test komutları: `node "…\opencode\live-react-turn.mjs" <backend> [goal]`
+  (CDP 9222 + panel sekmesi gerekir); ext-reload.mjs ile eklenti yenilenir;
+  set-debug.mjs <true|false> ile react_debug ayarlanır.
+- 2026 ChatGPT'de rAF/visibility sorunları Gemini'ye kıyasla hafif; yine de
+  "...{"tool":" yarım kalırsa wake sıklığı artırılabilir.
