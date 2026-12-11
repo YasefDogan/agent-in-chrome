@@ -102,6 +102,20 @@ setReactExecutors({
     return `Basildi: ${combo}.`;
   },
 
+  // CDP ile GÜVENİLİR Enter (keyDown+keyUp). Sentetik KeyboardEvent'in
+  // reddettiği sitelere (Gemini bazı sürümler) son gönderme yolu.
+  async pressEnter(tabId) {
+    await cdp(tabId, "Input.dispatchKeyEvent", {
+      type: "keyDown", key: "Enter", code: "Enter",
+      windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13
+    });
+    await cdp(tabId, "Input.dispatchKeyEvent", {
+      type: "keyUp", key: "Enter", code: "Enter",
+      windowsVirtualKeyCode: 13, nativeVirtualKeyCode: 13
+    });
+    if (await isBrave()) await sleep(30);
+  },
+
   async ss(tabId) {
     const { base64 } = await takeScreenshot(tabId);
     return `data:image/jpeg;base64,${base64}`;

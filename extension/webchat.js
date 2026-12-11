@@ -249,6 +249,61 @@ function webPressEnter(sels) {
   return true;
 }
 
+// Giriş alanı merkezi (viewport koordinatı): gerçek CDP tıkla ile GÜVENİLİR
+// odak — editör odak almadan yazma bazen sessizce kaybolur.
+function webInputRect(sels) {
+  const pick = (list) => {
+    for (const sel of list || []) {
+      try { const el = document.querySelector(sel); if (el) return el; } catch { /* geçersiz */ }
+    }
+    return null;
+  };
+  const input = pick(sels.input);
+  if (!input) return null;
+  const r = input.getBoundingClientRect();
+  if (r.width < 2 || r.height < 2) return null;
+  return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+}
+
+// Gönder düğmesi merkezi (viewport koordinatı). Durdur'a dönüşmüşse atlanır;
+// özel öğelerde (gem-icon-button) scrollIntoView + rect güvenlidir.
+function webSendTarget(sels) {
+  for (const sel of sels.sendButton || []) {
+    let el = null;
+    try { el = document.querySelector(sel); } catch { continue; }
+    if (!el) continue;
+    const label = `${el.getAttribute("aria-label") || ""} ${el.getAttribute("title") || ""} ${el.className || ""}`;
+    if (/durdur|stop|cancel|iptal/i.test(label)) continue;
+    try { el.scrollIntoView({ block: "center", inline: "center" }); } catch { /* yoksay */ }
+    const r = el.getBoundingClientRect();
+    if (r.width < 2 || r.height < 2) continue;
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2) };
+  }
+  return null;
+}
+
+// Gönderme doğrulama sinyalleri: besteci uzunluğu + durdur görünürlüğü +
+// yanıt sayısı. Gönderme BAŞARILI = besteci boşaldı VEYA akış başladı.
+function webSendState(sels) {
+  const pick = (list) => {
+    for (const sel of list || []) {
+      try { const el = document.querySelector(sel); if (el) return el; } catch { /* geçersiz */ }
+    }
+    return null;
+  };
+  const input = pick(sels.input);
+  const stop = pick(sels.stopButton);
+  let responseCount = 0;
+  for (const sel of sels.response || []) {
+    try { responseCount = Math.max(responseCount, document.querySelectorAll(sel).length); } catch { /* yoksay */ }
+  }
+  return {
+    len: input ? String(input.innerText || "").trim().length : -1,
+    stopVisible: !!(stop && stop.offsetParent !== null),
+    responseCount
+  };
+}
+
 // SW tarafı: yaz → düğme etkinleşmesini bekle (≤4 sn) → tıkla → besteci
 // boşalmasını doğrula (≤6 sn) → olmadıysa Enter yedeği (≤5 sn).
 // Güvenlik: yanıt akışı sürerken (durdur görünür) veya gönder kontrolü
@@ -263,6 +318,13 @@ async function insertAndSend(tabId, text, sels) {
     await sleep(POLL_MS);
   }
 
+  const before = await evalInTab(tabId, webSendState, [sels]).catch(() => null);
+  // Giriş alanına GERÇEK tık (CDP fare ile güvenilir odak): editör odak
+  // almadan yapılan yazma bazen sessizce kaybolur.
+  const inRect = await evalInTab(tabId, webInputRect, [sels]).catch(() => null);
+  if (inRect && Number.isFinite(inRect.x)) {
+    await reactExecutors?.click?.(tabId, null, { x: inRect.x, y: inRect.y }).catch(() => {});
+  }
   // Besteciyi hazırla (odak + temizle), sonra metni CDP ile gerçek giriş gibi
   // yaz. CDP yoksa sayfa içi execCommand yedeğine düşülür.
   const focus = await evalInTab(tabId, webFocusComposer, [sels]).catch(() => null);
@@ -282,6 +344,11 @@ async function insertAndSend(tabId, text, sels) {
     ins = await evalInTab(tabId, webInsert, [text, sels]).catch(() => null);
   }
   if (!ins?.inserted) return { inserted: false, sent: false };
+  // Gönderme zinciri: düğmeye GERÇEK CDP fare tıklaması → sentetik tıklama →
+  // GERÇEK CDP Enter → sentetik Enter. Başarı = besteci boşaldı VEYA yanıt
+  // başlamaya başladı (durdur belirdi / yanıt sayısı arttı); yalnızca "boşaldı"
+  // beklemek yavaş sitelerde yanlış "gönderilemedi" hatası üretiyordu.
+  const confirmed = (ms) => sendConfirmed(tabId, sels, before, ms);
   if (ins.hasSend) {
     const deadline = Date.now() + 4000;
     for (;;) {
@@ -292,20 +359,43 @@ async function insertAndSend(tabId, text, sels) {
     }
     const st = await evalInTab(tabId, webComposer, [sels]).catch(() => null);
     if (st && !st.sendIsStop && !st.stopVisible) {
-      const clicked = await evalInTab(tabId, webClickSend, [sels]).catch(() => null);
-      if (clicked && (await composerEmpty(tabId, sels, 6000))) return { inserted: true, sent: true };
+      const rect = await evalInTab(tabId, webSendTarget, [sels]).catch(() => null);
+      let clicked = false;
+      if (rect && Number.isFinite(rect.x)) {
+        clicked = await reactExecutors?.click?.(tabId, null, { x: rect.x, y: rect.y })
+          .then(() => true).catch(() => false);
+      }
+      if (!clicked) {
+        clicked = !!(await evalInTab(tabId, webClickSend, [sels]).catch(() => null));
+      }
+      if (clicked && (await confirmed(8000))) return { inserted: true, sent: true };
     }
-    // Tıklama işe yaramadı; Enter yedeğine düş.
+    // Tıklama işe yaramadı; güvenilir Enter'a düş.
   }
+  if (typeof reactExecutors?.pressEnter === "function") {
+    const okEnter = await reactExecutors.pressEnter(tabId).then(() => true).catch(() => false);
+    if (okEnter && (await confirmed(6000))) return { inserted: true, sent: true };
+  }
+  // Son çare: sentetik Enter.
   await evalInTab(tabId, webPressEnter, [sels]).catch(() => null);
-  return { inserted: true, sent: await composerEmpty(tabId, sels, 5000) };
+  return { inserted: true, sent: await confirmed(5000) };
 }
 
-async function composerEmpty(tabId, sels, ms) {
+// Mesaj gönderildi mi? İki sinyerden biri yeterli: besteci boşaldı ya da
+// yanıt başlamaya başladı (durdur düğmesi belirdi / yanıt sayısı arttı).
+// `before` null ise taban ilk yoklamadan alınır.
+async function sendConfirmed(tabId, sels, before, ms) {
+  let base = Number(before?.responseCount);
+  if (!Number.isFinite(base)) base = null;
   const deadline = Date.now() + ms;
   while (Date.now() < deadline) {
-    const st = await evalInTab(tabId, webComposer, [sels]).catch(() => null);
-    if (st && st.len <= 0) return true;
+    const st = await evalInTab(tabId, webSendState, [sels]).catch(() => null);
+    if (st) {
+      if (base === null) base = st.responseCount;
+      if (st.len === 0) return true;
+      if (st.stopVisible) return true;
+      if (st.responseCount > base) return true;
+    }
     await sleep(300);
   }
   return false;
@@ -564,9 +654,10 @@ async function runReactTurn(msg) {
     const tabId = await ensureTab(backend, convKey);
     turn.tabId = tabId;
     // Arka plandaki Gemini sekmesinde akış animasyonu (rAF) durur; yanıt
-    // "...{"tool":" gibi YARIDA donar. Tur boyunca sekmeyi görünür tut,
-    // tur bitince kullanıcının önceki sekmesine dön.
-    // NOT: hedef sekme, Gemini öne alınmadan ÖNCE belirlenmeli.
+    // "...{"tool":" gibi YARIDA donar. Bu yüzden tur başında sohbet sekmesi
+    // GERÇEKTEN öne alınır (chrome.tabs.update), tur bitince kullanıcının
+    // önceki sekmesine dönülür (finally bloğu).
+    // NOT: hedef sekme, öne alınmadan ÖNCE belirlenmelidir (preActive burada).
     const [preActive] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
     const ownTab = await chrome.tabs.get(tabId).catch(() => null);
     let prevActive = null;
@@ -575,6 +666,10 @@ async function runReactTurn(msg) {
       prevActive = Array.isArray(actives) ? actives.find((t) => t.id !== tabId) || null : null;
     }
     turn.prevActiveTabId = prevActive?.id ?? null;
+    // Gerçek etkinleştirme: sekme görünür olunca rAF/akış normale döner.
+    // wake() içinde bilinçli olarak YAPILMAZ: tur ortasında kullanıcı başka
+    // sekmeye geçerse odağı zorla geri çekmemek için.
+    await chrome.tabs.update(tabId, { active: true }).catch(() => {});
     // Sayfaya "odaktasın/görünürsün" emüle edilir: akış arka planda da sürer.
     await reactExecutors?.wake?.(tabId).catch(() => {});
     notify("chat_session", { requestId, sessionID: String(tabId), backend });
@@ -606,11 +701,13 @@ async function runReactTurn(msg) {
 
     let stepMessage = buildReactPrompt(text, pageContext);
     let invalidCount = 0;
-    // Adım dökümü varsayılan olarak sohbete yazılmaz; hata ayıklamak için
-    // chrome.storage.local'da react_debug=true yapılınca görünür.
+    // Adım dökümü panele ASLA yazılmaz: kullanıcı yalnızca "bitti" adımının
+    // nihai cevabını görür. Hata ayıklamak için chrome.storage.local'da
+    // react_debug=true yapılirse döküm yalnızca service worker konsoluna
+    // (console.debug) düşer.
     const debug = await chrome.storage.local.get("react_debug").then((v) => !!v.react_debug).catch(() => false);
     const trace = (delta) => {
-      if (debug) notify("chat_delta", { requestId, sessionID: String(tabId), backend, delta });
+      if (debug) console.debug("[react]", delta);
     };
     for (let step = 1; step <= MAX_REACT_STEPS; step++) {
       if (turn.aborted) {
