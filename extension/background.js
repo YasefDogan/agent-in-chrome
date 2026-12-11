@@ -207,7 +207,8 @@ setReactExecutors({
   // kullanılmaz — sendResponse/audit sarmalları ReAct döngüsüne uygun değil).
   // tabId hedef sekmeyle sabitlenir; model tabId vermez. Sonuç content[].text
   // olarak düzleştirilir; image content için kısa not düşülür (ReAct
-  // geri beslemesi metindir, panel görseli ss ile gösterilir).
+  // geri beslemesi metindir; ss görseli sadece sohbet sekmesine eklenir,
+  // panele yazılmaz).
   async mcp(tabId, tool, args = {}) {
     const handler = toolHandlers[tool];
     if (!handler || !REACT_MCP_ALLOW.has(tool)) {

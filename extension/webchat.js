@@ -684,24 +684,13 @@ async function runReactTurn(msg) {
           if (!inner) throw new Error("mcp için args.tool gerekli");
           result = await reactExecutors.mcp(targetId, inner, call.args.args || {});
         } else if (call.tool === "ss") {
-          // Görsel hem panele [[img:...]] işaretiyle yazılır hem de SOHBETE EK
-          // olarak eklenir (paste/fallback): sonraki mesajla birlikte modele
-          // GÖRSEL olarak gider; koordinat okuyabilir.
+          // Görsel SADECE sohbet sekmesine (Gemini/ChatGPT) EK olarak eklenir;
+          // panele [[img:...]] olarak YAZILMAZ (kullanıcı istedi: ss panele
+          // gelmesin). Eklenme başarısız olursa hata fırlatılır ki model
+          // görselsiz devam etmesin, ss'i yeniden denesin.
           const dataUrl = await reactExecutors.ss(targetId);
-          notify("chat_delta", {
-            requestId, sessionID: String(tabId), backend,
-            delta: `\n\n[[img:${dataUrl}]]\n\n`
-          });
-          let attached = false;
-          try {
-            await reactExecutors.attachImage(tabId, dataUrl, { composer: site.input });
-            attached = true;
-          } catch {
-            // Eklenemezse paneldeki görsel yine de kullanıcıya gösterilir.
-          }
-          result = attached
-            ? "Ekran görüntüsü alındı ve sohbete EK olarak eklendi (sonraki mesajla gönderilir). Görseldeki hedefi CSS piksel koordinatı olarak oku ve tikla ile {\"x\":..,\"y\":..} tıkla."
-            : "Ekran görüntüsü alındı ve panelde gösterildi; sohbete EKLENEMEDİ (sonraki mesajla gönderilmez).";
+          await reactExecutors.attachImage(tabId, dataUrl, { composer: site.input });
+          result = "Ekran görüntüsü alındı ve sohbete EK olarak eklendi (sonraki mesajla gönderilir). Görseldeki hedefi CSS piksel koordinatı olarak oku ve tikla ile {\"x\":..,\"y\":..} tıkla.";
         }
       } catch (error) {
         result = `HATA: ${String(error?.message || error)}`;
