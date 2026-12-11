@@ -665,7 +665,11 @@ async function runReactTurn(msg) {
       const actives = await chrome.tabs.query({ windowId: ownTab.windowId, active: true }).catch(() => []);
       prevActive = Array.isArray(actives) ? actives.find((t) => t.id !== tabId) || null : null;
     }
-    turn.prevActiveTabId = prevActive?.id ?? null;
+    // Geri yükleme hedefi: kullanıcının GERÇEK sekmesi (son odaklı pencerenin
+    // aktif sekmesi). Sohbetteki sekme başka bir pencerede ise odağı kullanıcının
+    // kendi penceresine döndür; yoksa aynı pencerenin önceki sekmesine dön.
+    const restore = (preActive && preActive.id !== tabId) ? preActive : prevActive;
+    turn.prevActiveTabId = restore?.id ?? null;
     // Gerçek etkinleştirme: sekme görünür olunca rAF/akış normale döner.
     // wake() içinde bilinçli olarak YAPILMAZ: tur ortasında kullanıcı başka
     // sekmeye geçerse odağı zorla geri çekmemek için.
@@ -701,6 +705,12 @@ async function runReactTurn(msg) {
 
     let stepMessage = buildReactPrompt(text, pageContext);
     let invalidCount = 0;
+    // Bu turda gerçekten çalıştırılmış (başarılı/başarısız fark etmez) araç
+    // adımı sayısı. Model hiçbir adım denemeden "araç yok/erişim yok" diye
+    // bitti dönerse bu bir SAPTIRMA'dır (özellikle ChatGPT web'de görülüyor);
+    // döngü bunu geçersiz yanıt sayıp düzeltme mesajı gönderir.
+    let actionsDone = 0;
+    const DERAILMENT_RE = /(ara[çc]|arac)[^\n]{0,40}(yok|bulunmuyor|mevcut de[ğg]il|eri[şs]im)|eri[şs]imim yok|araçlar[ı]? (mevcut de[ğg]il|yok)|bu (ortam|sohbet)ta.*(araç|tool)/i;
     // Adım dökümü panele ASLA yazılmaz: kullanıcı yalnızca "bitti" adımının
     // nihai cevabını görür. Hata ayıklamak için chrome.storage.local'da
     // react_debug=true yapılirse döküm yalnızca service worker konsoluna
@@ -741,6 +751,20 @@ async function runReactTurn(msg) {
       if (call.tool === "bitti") {
         // Nihai cevap varsa sohbete yanıt olarak yazılır; yoksa kısa özet.
         const answer = call.args && typeof call.args.cevap === "string" ? call.args.cevap.trim() : "";
+        // Saptırma koruması: hiçbir adım çalıştırılmadan "araç yok/erişimim
+        // yok" cevabı dönerse bunu geçerli bitti sayma; modeli JSON'a çağır.
+        if (actionsDone === 0 && DERAILMENT_RE.test(answer)) {
+          invalidCount++;
+          if (invalidCount >= 2) {
+            throw new Error("Model görevi 'araç yok/erişim yok' diyerek bitirmek istiyor. Hedefi sadeleştirin veya yeniden deneyin.");
+          }
+          trace(`Adım ${step}: saptırma tespit edildi (bitti+araç yok): ${truncate(answer, 200)}\n`);
+          stepMessage = buildResultMessage(
+            'HATA: "araç yok/erişim yok" DEME. Aksiyonlar EXTERN sistem tarafından senin döndürdüğün JSON\'a göre yürütülür. Görevin ilk adımı olarak istenen JSON aksiyonunu döndür (örn: {"tool":"dom_al","args":{}}).',
+            text
+          );
+          continue;
+        }
         notify("chat_delta", {
           requestId, sessionID: String(tabId), backend,
           delta: answer || `Görev tamamlandı (${step} adım).`
@@ -795,6 +819,7 @@ async function runReactTurn(msg) {
 
       // Araç adımları sohbete yazılmaz (kullanıcı yalnızca sonucu görür);
       // sonuç modele özet (1200 karakter) olarak geri beslenir.
+      actionsDone++;
       trace(`Adım ${step}: ${JSON.stringify(call)} → ${truncate(result, 300)}\n`);
       stepMessage = buildResultMessage(truncate(result, 1200), text);
     }

@@ -188,3 +188,41 @@ Dikkat / devam:
   set-debug.mjs <true|false> ile react_debug ayarlanır.
 - 2026 ChatGPT'de rAF/visibility sorunları Gemini'ye kıyasla hafif; yine de
   "...{"tool":" yarım kalırsa wake sıklığı artırılabilir.
+
+## Gece doğrulama oturumu (2026-12-11 → 12-12)
+
+Kod değişiklikleri (commit'lendi, fork'a push edildi):
+- webchat-core.js: REACT_SYSTEM_PROMPT'a KRİTİK satır — model "araçlara
+  erişimim yok" gibi mazeret üretirse tur düşer; aksiyonlar EXTERN sistem
+  tarafından yürütülür, model yalnız JSON döner.
+- webchat.js: sekme geri yükleme hedefi preActive (son odaklı pencerenin
+  aktif sekmesi) — sohbet sekmesi başka penceredeyse kullanıcı kendi
+  penceresine döner. + saptırma koruması (DERAILMENT_RE + actionsDone:
+  0 araç adımıyla "bitti" = geçersiz; ≥2'de hata fırlatır).
+- test/webchat-core.test.mjs: 2026 seçici regresyon testleri (9/9 GEÇİYOR).
+
+Canlı sonuçlar (temiz build, her ikisi de GEÇTİ):
+- gemini-react (GEMINI-OK): dom_al yürütüldü, panele TEK delta, chat_done,
+  sekme panele geri döndü.
+- chatgpt-react (FINAL-OK): aynı şekilde temiz; panel yalnızca final.
+
+Önemli teşhis notları (tekrar yaşanmasın):
+- "Misrouting" efsanesi ÇÖZÜLDÜ: gemini turunun native host'a düşmesi
+  uzantı hatası DEĞİL — harness'ı PowerShell'de çalıştırırken hedef metnindeki
+  `{"tool":...}` tırnakları argv'yi kaydırıp backend olarak "JSON'unu"
+  gönderdi. Düzgün backend gelince yönlendirme zaten doğru (isWeb: true).
+  Harness artık hedefi REACT_GOAL_FILE (UTF-8 dosya) + REACT_BACKEND env
+  değişkeniyle alıyor; ASLA inline tırnaklı JSON geçme.
+- ext-reload.mjs (chrome.runtime.reload) AÇIK eklenti sekmelerini KAPATIR
+  (panel dahil) → her reload sonrası open-panel.mjs ile paneli yeniden aç,
+  sonra live-debug.mjs. open-panel.mjs PUT /json/new about:blank quirk'ini
+  de düzeltir (yönlendirme yapar).
+- Brave çökünce: `Start-Process "...brave.exe" -ArgumentList
+  "--remote-debugging-port=9222"` ile yeniden başlat; CDP 9222 geri geldi,
+  oturumlar/girişler korundu. SW target id her yeniden başlatmada değişir.
+- DİP NOT (native host): D:\agy-in-chrome\host\backends\index.js
+  getBackend(unknown) → "opencode" fallback'i yapar; panel'e ulaşmayan bir
+  web backend değeri native'a gidince "Invalid session ID" hatası üretir.
+  Bu hata webchat'e değil native host'a düştüğünün İŞARETİDİR.
+- Saptırma koruması canlıda henüz tetiklenmedi (KRİTİK satırı sonrası model
+  uyumu iyi); guard yine de yerinde.

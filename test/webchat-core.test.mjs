@@ -34,6 +34,35 @@ for (const backend of ["gemini-web", "chatgpt-web", "gemini-react", "chatgpt-rea
 ok(SITES["gemini-web"].url === "https://gemini.google.com/app", "gemini url is the app page");
 ok(SITES["chatgpt-web"].url === "https://chatgpt.com/", "chatgpt url is the chat page");
 
+// --- 2026 arayüz regresyonları (chatgpt.com 2026-12 seçicileri) --------------
+{
+  const gpt = SITES["chatgpt-react"];
+  ok(gpt.input[0] === 'div.ProseMirror[contenteditable="true"]',
+    "2026: ProseMirror composer birincil seçici");
+  ok(gpt.input.includes('div#prompt-textarea[contenteditable="true"]')
+    && gpt.input.includes('form [contenteditable="true"]'),
+    "2026: eski prompt-textarea ve genel form yedekleri korunuyor");
+  ok(gpt.response[0] === '[data-chatgpt-assistant-response]',
+    "2026: data-chatgpt-assistant-response yanıt bloğu birincil");
+  ok(gpt.response.includes('div[data-message-author-role="assistant"]'),
+    "2026: eski data-message-author-role yedeği korunuyor");
+  ok(gpt.sendButton.some((s) => s.includes('data-testid="send-button"')),
+    "2026: eski send-button testid'i yedek olarak duruyor");
+  ok(gpt.sendButton.some((s) => s.includes('aria-label')),
+    "2026: gönder düğmesinde aria-label yedeği var (testid'ler kalktı)");
+  ok(gpt.stopButton.some((s) => s.includes('aria-label')),
+    "2026: durdur düğmesinde aria-label yedeği var");
+}
+{
+  const gem = SITES["gemini-react"];
+  ok(gem.input.some((s) => s.includes('rich-textarea .ql-editor')),
+    "Gemini: rich-textarea ql-editor seçicisi duruyor");
+  ok(gem.response[0] === ".response-content",
+    "Gemini: .response-content birincil yanıt seçici");
+  ok(gem.stopButton.some((s) => s.includes('aria-label')),
+    "Gemini: durdur aria-label yedekleri var (TR/EN)");
+}
+
 // --- isWebBackend -------------------------------------------------------------
 ok(isWebBackend("gemini-web") && isWebBackend("chatgpt-web") && isWebBackend("gemini-react") && isWebBackend("chatgpt-react"), "web backends recognized");
 ok(!isWebBackend("opencode") && !isWebBackend("claude") && !isWebBackend("codex") && !isWebBackend("agy"), "native backends are not web backends");

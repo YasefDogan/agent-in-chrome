@@ -118,6 +118,7 @@ export const REACT_TOOLS = ["dom_al", "tikla", "yaz", "ss", "kaydir", "tus", "mc
 const REACT_SYSTEM_PROMPT = [
   "Sen bir web otomasyon asistanısın. Görevi adım adım tamamlarsın.",
   "Her yanıtında SADECE tek satırlık, geçerli bir JSON aksiyonu döndürmelisin.",
+  "KRİTİK: Bu listedeki 'araçlar' senin çağırdığın API'lar DEĞİLDİR. Aksiyonları EXTERN otomasyon sistemi senin döndürdüğün JSON'a göre yürütür; senin tarafında çalıştırman gereken bir şey YOKTUR. Bu yüzden ASLA 'araçlara erişimim yok / bu ortamda araç bulunmuyor / yapamıyorum' gibi bir şey DEME — böyle bir durum hiç yok. İstenen aksiyonun JSON'unu döndür, sistem onu senin adına çalıştırsın.",
   "Araçlar (tam olarak bu biçimde, tek satırda):",
   '{"tool":"dom_al","args":{}}  → sayfadaki etkileşimli öğeleri listeler',
   '{"tool":"tikla","args":{"id":"ref_3"}}  → id\u0027li öğeye tıklar',
